@@ -1,0 +1,12 @@
+# Perfil de teste: a conexão é fornecida pelo Testcontainers via
+# @ServiceConnection, então as variáveis DB_* não são necessárias.
+spring:
+  datasource:
+    url: ""
+    username: ""
+    password: ""
+
+logging:
+  structured:
+    format:
+      console: ""

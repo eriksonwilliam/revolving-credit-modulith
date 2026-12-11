@@ -11,12 +11,18 @@ testes.
 > repositório são originais. Nenhum código, regra de negócio ou documento de
 > empregador, atual ou anterior, foi utilizado.
 
-## Estado atual: Fase 0 (esqueleto)
+## Estado atual
 
-Esta fase entrega **só a fundação técnica**: os sete módulos existem como
-pacotes reconhecidos e isolados pelo Spring Modulith, o banco sobe com Flyway e
-a CI valida tudo. **Nenhuma funcionalidade de negócio foi implementada ainda.**
-Não há endpoints de domínio, entidades nem tabelas de negócio.
+| Fase | Entrega | Situação |
+|---|---|---|
+| 0 | esqueleto: sete módulos, PostgreSQL, Flyway, CI | concluída |
+| 1 (parte) | módulo `customer`: cadastro, consulta e evento `CustomerCreated` | concluída |
+| 1 (parte) | módulo `creditline` | não iniciada |
+
+Os outros seis módulos continuam só como pacotes reconhecidos pelo Spring
+Modulith, sem nenhuma funcionalidade. Ainda não há API HTTP de negócio: os casos
+de uso do `customer` são exercitados pelos testes de integração (decisão no
+[ADR-001](docs/adr/ADR-001-persistencia-e-eventos-do-customer.md)).
 
 ## O problema
 
@@ -46,9 +52,11 @@ automaticamente**, não apenas uma convenção de pastas. Cada módulo:
 
 O teste `ModularityTests` executa `ApplicationModules.verify()` a cada build:
 dependência circular, acesso a pacote interno ou dependência não declarada
-quebra o build. Nesta fase todos os módulos declaram `allowedDependencies = {}`
-— nenhum pode depender de outro até que uma fase futura abra essa dependência
-de forma explícita.
+quebra o build. Hoje todos os módulos declaram `allowedDependencies = {}` —
+nenhum pode depender de outro até que uma fase futura abra essa dependência de
+forma explícita. A comunicação prevista é por eventos publicados com o
+[Event Publication Registry](docs/modules/event-publication-registry.md) do
+Spring Modulith, gravados na mesma transação da operação de negócio.
 
 ## Por que monólito modular
 
@@ -70,7 +78,7 @@ de forma explícita.
 |---|---|---|
 | Java (Temurin) | 25 | Linguagem e runtime (LTS) |
 | Spring Boot | 4.2.0 | Base da aplicação |
-| Spring Modulith | 2.2.0 | Detecção e verificação dos módulos |
+| Spring Modulith | 2.2.0 | Detecção e verificação dos módulos; registro de publicação de eventos (JDBC) |
 | Maven | 3.9+ | Build |
 | PostgreSQL | 18.7 | Banco de dados |
 | Flyway | 12.11.0 (gerenciado pelo Boot) | Migrations versionadas |
@@ -97,8 +105,23 @@ src/main/java/com/eriksonwilliam/revolvingcredit/
 └── notification/   comunicação com o titular a partir de eventos
 ```
 
-Cada pacote contém apenas um `package-info.java` com `@ApplicationModule`,
-que documenta a responsabilidade do módulo e fecha suas dependências.
+Cada pacote tem um `package-info.java` com `@ApplicationModule`, que documenta
+a responsabilidade do módulo e fecha suas dependências. Só o `customer` tem
+implementação até agora:
+
+```
+customer/
+├── CustomerCreated.java   API pública do módulo (evento)
+├── domain/                agregado e objetos de valor, sem Spring
+├── application/           casos de uso e portas
+└── infrastructure/        adapter JDBC e configuração dos beans
+```
+
+Detalhes em [docs/modules/customer.md](docs/modules/customer.md).
+
+Migrations ficam em `src/main/resources/db/migration/`, numa pasta por dono
+(`customer/`, `modulith/`), com numeração global única: V1 linha de base, V2
+tabela `customer`, V3 tabela do registro de eventos.
 
 ## Pré-requisitos
 
@@ -123,6 +146,7 @@ A aplicação lê a conexão do ambiente e **não sobe** sem ela:
 | `DB_POOL_MAX_SIZE` | não (10) | Tamanho máximo do pool Hikari |
 | `DB_POOL_MIN_IDLE` | não (2) | Conexões ociosas mínimas |
 | `SERVER_PORT` | não (8080) | Porta HTTP |
+| `EVENTS_REPUBLISH_ON_RESTART` | não (true) | Reenvia publicações de eventos não concluídas ao subir |
 
 Perfis:
 
@@ -157,14 +181,33 @@ mvn surefire:test -Dgroups=modularity   # só ModularityTests (após test-compil
 mvn verify                        # tudo, incluindo integração com Testcontainers
 ```
 
-- `ModularityTests` (Surefire): executa `ApplicationModules.verify()` e confere
-  que os sete módulos são reconhecidos.
-- `DatabaseBootstrapIT` (Failsafe): sobe a aplicação inteira contra um
-  PostgreSQL 18.7 em container e verifica que o Flyway aplicou a linha de base,
-  que não existem tabelas de negócio, que a sessão está em UTC e que a
-  prontidão (`/actuator/health/readiness`) responde `UP`.
+Testes unitários (Surefire, sem Spring e sem banco):
 
+- domínio do `customer`: objetos de valor, invariantes do agregado e registro
+  do evento;
+- casos de uso com fakes escritos à mão para repositório, relógio e publicador;
+- `ModularityTests` (tag `modularity`): `ApplicationModules.verify()`, os sete
+  módulos reconhecidos, nenhuma dependência entre módulos, API do `customer`
+  restrita ao evento e regras ArchUnit de camadas (domínio sem Spring, aplicação
+  sem infraestrutura).
+
+Testes de integração (Failsafe, PostgreSQL 18.7 via Testcontainers):
+
+- `DatabaseBootstrapIT`: migrations V1 a V3, tabelas esperadas, sessão em UTC e
+  prontidão `UP`;
+- `CustomerPersistenceIT`: criação e consulta, unicidade de e-mail e documento,
+  rejeição de dado inválido e constraints do banco;
+- `CustomerEventPublicationIT`: registro da publicação na mesma transação,
+  rollback em cada tipo de falha, falha do consumidor e reenvio;
+- `CustomerEventRecoveryIT`: publicação pendente entregue depois de reiniciar a
+  aplicação.
+
+O `mvn verify` aplica o gate de cobertura de 100% de linhas e branches (JaCoCo,
+unitários e integração somados); o relatório fica em `target/site/jacoco/`.
 O Docker precisa estar rodando para o `mvn verify`.
+
+Para validar o registro de eventos manualmente, veja
+[docs/modules/event-publication-registry.md](docs/modules/event-publication-registry.md#como-validar).
 
 ## Como subir com Docker Compose
 

@@ -24,21 +24,21 @@ class DatabaseBootstrapIT {
     private int port;
 
     @Test
-    void flywayAplicaALinhaDeBaseSemFalhas() {
+    void flywayAplicaTodasAsMigrationsSemFalhas() {
         var migrations = jdbc.sql("select version, success from flyway_schema_history where version is not null order by installed_rank")
                 .query((rs, row) -> rs.getString("version") + ":" + rs.getBoolean("success"))
                 .list();
 
-        assertThat(migrations).containsExactly("1:true");
+        assertThat(migrations).containsExactly("1:true", "2:true", "3:true");
     }
 
     @Test
-    void naoCriaTabelasDeNegocioNaFaseZero() {
+    void criaSomenteAsTabelasDoCustomerEDoRegistroDeEventos() {
         var tabelas = jdbc.sql("select table_name from information_schema.tables where table_schema = 'public'")
                 .query(String.class)
                 .list();
 
-        assertThat(tabelas).containsExactly("flyway_schema_history");
+        assertThat(tabelas).containsExactlyInAnyOrder("flyway_schema_history", "customer", "event_publication");
     }
 
     @Test

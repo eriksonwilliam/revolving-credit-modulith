@@ -22,6 +22,15 @@ spring:
     validate-on-migrate: true
   jackson:
     time-zone: UTC
+  modulith:
+    events:
+      jdbc:
+        schema-initialization:
+          # O Flyway cria a tabela event_publication (V3); o Modulith não mexe no schema.
+          enabled: false
+      # Publicações não concluídas (pendentes ou com falha) são reenviadas ao subir.
+      # Exige consumidores idempotentes; ver docs/modules/event-publication-registry.md.
+      republish-outstanding-events-on-restart: ${EVENTS_REPUBLISH_ON_RESTART:true}
 
 server:
   port: ${SERVER_PORT:8080}

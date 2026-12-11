@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+  # Todo PR, inclusive os empilhados sobre outra branch de feature.
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -85,11 +85,11 @@ jobs:
           docker compose logs app
           exit 1
 
-      - name: Flyway aplicou a linha de base
+      - name: Flyway aplicou todas as migrations
         run: |
           docker compose exec -T postgres sh -c \
-            'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F : -c "select version, success from flyway_schema_history"' \
-            | grep -qx '1:t'
+            'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F : -c "select version, success from flyway_schema_history order by installed_rank"' \
+            | paste -sd, - | grep -qx '1:t,2:t,3:t'
 
       - name: Derrubar ambiente
         if: always()

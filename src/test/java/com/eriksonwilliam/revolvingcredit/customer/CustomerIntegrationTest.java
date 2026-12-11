@@ -35,6 +35,9 @@ abstract class CustomerIntegrationTest {
         await().atMost(Duration.ofSeconds(10)).until(() -> count(
                 "select count(*) from event_publication where completion_date is null and status <> 'FAILED'") == 0);
         jdbc.sql("delete from event_publication").update();
+        // O creditline abre uma linha para cada cliente cadastrado; limpar só a
+        // tabela customer deixaria linhas órfãs de um teste para o outro.
+        jdbc.sql("delete from credit_line").update();
         jdbc.sql("delete from customer").update();
         consumer.reset();
         publicationFailure.failing = false;

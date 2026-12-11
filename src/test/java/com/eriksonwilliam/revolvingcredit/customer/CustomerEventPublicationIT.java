@@ -33,9 +33,13 @@ class CustomerEventPublicationIT extends CustomerIntegrationTest {
         return createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
     }
 
+    // Cada cadastro gera uma publicação por listener (ConsumerProbe e o creditline);
+    // estes testes observam a do consumidor simulado.
+    private static final String DO_CONSUMIDOR = " where listener_id like '%ConsumerProbe%'";
+
     private Map<String, Object> publicacaoUnica() {
         return jdbc.sql("select event_type, serialized_event, status, completion_date, completion_attempts "
-                + "from event_publication").query().singleRow();
+                + "from event_publication" + DO_CONSUMIDOR).query().singleRow();
     }
 
     @Test
@@ -68,7 +72,7 @@ class CustomerEventPublicationIT extends CustomerIntegrationTest {
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
             criarAna();
-            publicacoesAntesDoCommit[0] = count("select count(*) from event_publication");
+            publicacoesAntesDoCommit[0] = count("select count(*) from event_publication" + DO_CONSUMIDOR);
             throw new IllegalStateException("falha simulada na transação");
         })).hasMessage("falha simulada na transação");
 
@@ -95,7 +99,7 @@ class CustomerEventPublicationIT extends CustomerIntegrationTest {
 
         assertThatThrownBy(this::criarAna).isInstanceOf(DuplicateCustomerException.class);
 
-        assertThat(count("select count(*) from event_publication")).isEqualTo(1);
+        assertThat(count("select count(*) from event_publication" + DO_CONSUMIDOR)).isEqualTo(1);
     }
 
     @Test

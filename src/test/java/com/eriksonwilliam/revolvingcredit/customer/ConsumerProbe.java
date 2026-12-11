@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.modulith.events.ApplicationModuleListener;
 
 /**
- * Simula um consumidor de outro módulo (como o futuro creditline): listener
+ * Simula um consumidor de outro módulo: listener
  * assíncrono e transacional, que é o que faz o registro de publicação existir.
  *
  * <p>O bean é um proxy (por {@code @Async} e {@code @Transactional}): o estado

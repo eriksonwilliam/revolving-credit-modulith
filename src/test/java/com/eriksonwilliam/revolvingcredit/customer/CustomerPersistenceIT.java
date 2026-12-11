@@ -67,7 +67,8 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
                 .isInstanceOf(DuplicateCustomerException.class);
 
         assertThat(count("select count(*) from customer")).isEqualTo(1);
-        assertThat(count("select count(*) from event_publication")).isEqualTo(1);
+        // Só as publicações do primeiro cadastro: uma por listener (ConsumerProbe e creditline).
+        assertThat(count("select count(*) from event_publication")).isEqualTo(2);
     }
 
     @Test

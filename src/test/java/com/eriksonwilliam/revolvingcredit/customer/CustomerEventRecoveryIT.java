@@ -41,7 +41,8 @@ class CustomerEventRecoveryIT {
 
     private static String situacao(ConfigurableApplicationContext contexto, UUID clienteId) {
         return contexto.getBean(JdbcClient.class)
-                .sql("select status from event_publication where serialized_event like :id")
+                .sql("select status from event_publication where serialized_event like :id"
+                        + " and listener_id like '%RestartProbe%'")
                 .param("id", "%" + clienteId + "%")
                 .query(String.class)
                 .single();

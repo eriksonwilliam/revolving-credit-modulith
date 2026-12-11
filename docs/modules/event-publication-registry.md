@@ -12,7 +12,8 @@ código-fonte da versão 2.2.0 e nos testes de integração.
 
 ## Como funciona
 
-1. `CreateCustomer` grava o cliente e chama `ApplicationEventPublisher.publishEvent(CustomerRegistered)`.
+1. `CreateCustomer` grava o cliente e chama `ApplicationEventPublisher.publishEvent(CustomerRegistered)`
+   (o mesmo vale para `ApproveCreditLimit` com `CreditLimitApproved`).
 2. Para **cada listener transacional** do evento (`@ApplicationModuleListener`
    ou `@TransactionalEventListener`), o Modulith insere uma linha em
    `event_publication` **dentro da transação corrente**.
@@ -22,10 +23,15 @@ código-fonte da versão 2.2.0 e nos testes de integração.
    `completion_date`; se lança exceção, fica `FAILED`.
 
 **Importante:** sem nenhum listener transacional, publicar o evento **não grava
-nada** no registro — não há para quem entregar. Hoje nenhum módulo de produção
-consome `CustomerRegistered`; o primeiro será o `creditline`. Os testes usam um
-consumidor de teste (`ConsumerProbe`) que se comporta como o `creditline` vai se
-comportar.
+nada** no registro — não há para quem entregar.
+
+| Evento | Consumidores de produção | Consumidores de teste |
+|---|---|---|
+| `CustomerRegistered` | `creditline.infrastructure.CustomerRegisteredListener` (abre a linha `PENDING`, idempotente) | `ConsumerProbe`, `RestartProbe` |
+| `CreditLimitApproved` | nenhum ainda; até lá, a aprovação não grava publicação em produção | `ApprovedLimitProbe` |
+
+Cada consumidor gera a sua própria linha em `event_publication`
+(`listener_id`), concluída ou com falha de forma independente.
 
 ## Estrutura e Flyway
 
@@ -55,6 +61,10 @@ comportar.
 | Reenvio manual | `FailedEventPublications.resubmit(...)` chama o listener de novo; vira `COMPLETED` | Modulith | mesmo teste acima |
 | Reinicialização com publicação pendente | com `republish-outstanding-events-on-restart=true`, reenviada ao subir; com `false`, continua `FAILED` | Modulith | `CustomerEventRecoveryIT` |
 | Consumidor concluiu | `COMPLETED` com `completion_date`; a linha permanece (modo `update`) | Modulith | `criacaoRegistraPublicacaoQueEhConcluidaPeloConsumidor` |
+| `CustomerRegistered` entregue mais de uma vez | uma única linha de crédito | `ON CONFLICT (customer_id) DO NOTHING` no `creditline` | `eventoEntregueMaisDeUmaVezAbreUmaUnicaLinha`, `customerRegisteredRepetidoNaoDuplicaALinha` |
+| Falha na transação da aprovação | nem aprovação nem publicação de `CreditLimitApproved` | transação do caso de uso | `aprovacaoEPublicacaoSaoGravadasNaMesmaTransacao` |
+| Aprovações simultâneas da mesma linha | uma aprovação, um evento; as outras falham e desfazem a própria publicação | versão otimista em `credit_line` | `aprovacoesSimultaneasGeramUmaUnicaAprovacaoEUmUnicoEvento` |
+| Reenvio de `CreditLimitApproved` | evento desserializado do JSON com `Money` igual ao original | Modulith + Jackson | `falhaDoConsumidorMantemAAprovacaoEPermiteReenvio` |
 
 ### O que **não** é garantido e depende de decisões futuras
 
@@ -95,7 +105,7 @@ Automaticamente:
 ```bash
 # só os testes de integração do registro; o gate de cobertura é desligado porque
 # a execução parcial não cobre o projeto inteiro
-mvn verify -Dit.test='CustomerEvent*IT' -Djacoco.skip=true
+mvn verify -Dit.test='CustomerEvent*IT,CreditLineEventFlowIT' -Djacoco.skip=true
 ```
 
 Manualmente, com o Docker Compose:
@@ -108,10 +118,9 @@ docker compose exec postgres sh -c \
   'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select version, description from flyway_schema_history"'
 ```
 
-Enquanto não houver consumidor de produção, a tabela `event_publication` fica
-vazia mesmo depois de criar clientes — o comportamento esperado descrito acima.
-Ainda não há API HTTP para criar clientes; a criação é exercitada pelos testes
-de integração.
+Cada cliente cadastrado gera uma publicação de `CustomerRegistered` para o
+`creditline`. Ainda não há API HTTP para criar clientes; a criação é exercitada
+pelos testes de integração.
 
 Consulta útil quando houver consumidores:
 

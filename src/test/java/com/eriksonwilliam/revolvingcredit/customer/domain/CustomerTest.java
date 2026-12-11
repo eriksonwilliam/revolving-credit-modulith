@@ -3,7 +3,7 @@ package com.eriksonwilliam.revolvingcredit.customer.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.eriksonwilliam.revolvingcredit.customer.CustomerCreated;
+import com.eriksonwilliam.revolvingcredit.customer.CustomerRegistered;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -36,10 +36,10 @@ class CustomerTest {
     }
 
     @Test
-    void cadastroRegistraCustomerCreatedSemDadosPessoais() {
+    void cadastroRegistraCustomerRegisteredSemDadosPessoais() {
         var eventos = cadastrar().pullDomainEvents();
 
-        assertThat(eventos).containsExactly(new CustomerCreated(id.value(), CRIACAO, CustomerCreated.CURRENT_VERSION));
+        assertThat(eventos).containsExactly(new CustomerRegistered(id.value(), CRIACAO, CustomerRegistered.CURRENT_VERSION));
     }
 
     @Test

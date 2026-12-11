@@ -4,7 +4,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.eriksonwilliam.revolvingcredit.customer.CustomerCreated;
+import com.eriksonwilliam.revolvingcredit.customer.CustomerRegistered;
 import com.eriksonwilliam.revolvingcredit.customer.application.CreateCustomer;
 import com.eriksonwilliam.revolvingcredit.customer.domain.Customer;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -49,7 +49,7 @@ class ModularityTests {
     void customerPublicaSoOEventoComoApi() {
         var customer = modules.getModuleByName("customer").orElseThrow();
 
-        assertThat(customer.isExposed(CustomerCreated.class)).isTrue();
+        assertThat(customer.isExposed(CustomerRegistered.class)).isTrue();
         assertThat(customer.isExposed(Customer.class)).isFalse();
         assertThat(customer.isExposed(CreateCustomer.class)).isFalse();
     }

@@ -15,20 +15,20 @@ import java.util.UUID;
  * <p>Evolução: mudanças só aditivas. Uma mudança incompatível vira um novo
  * {@code version}, e consumidores devem tolerar versões que não conhecem.
  *
- * @param customerId identificador do cliente criado
- * @param occurredAt instante da criação, em UTC
+ * @param customerId identificador do cliente cadastrado
+ * @param occurredAt instante do cadastro, em UTC
  * @param version versão do contrato
  */
-public record CustomerCreated(UUID customerId, Instant occurredAt, int version) {
+public record CustomerRegistered(UUID customerId, Instant occurredAt, int version) {
 
     public static final int CURRENT_VERSION = 1;
 
-    public CustomerCreated {
+    public CustomerRegistered {
         Objects.requireNonNull(customerId, "customerId");
         Objects.requireNonNull(occurredAt, "occurredAt");
     }
 
-    public CustomerCreated(UUID customerId, Instant occurredAt) {
+    public CustomerRegistered(UUID customerId, Instant occurredAt) {
         this(customerId, occurredAt, CURRENT_VERSION);
     }
 }

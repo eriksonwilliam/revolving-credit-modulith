@@ -16,7 +16,7 @@ testes.
 | Fase | Entrega | Situação |
 |---|---|---|
 | 0 | esqueleto: sete módulos, PostgreSQL, Flyway, CI | concluída |
-| 1 (parte) | módulo `customer`: cadastro, consulta e evento `CustomerCreated` | concluída |
+| 1 (parte) | módulo `customer`: cadastro, consulta e evento `CustomerRegistered` | concluída |
 | 1 (parte) | módulo `creditline` | não iniciada |
 
 Os outros seis módulos continuam só como pacotes reconhecidos pelo Spring
@@ -111,7 +111,7 @@ implementação até agora:
 
 ```
 customer/
-├── CustomerCreated.java   API pública do módulo (evento)
+├── CustomerRegistered.java   API pública do módulo (evento)
 ├── domain/                agregado e objetos de valor, sem Spring
 ├── application/           casos de uso e portas
 └── infrastructure/        adapter JDBC e configuração dos beans

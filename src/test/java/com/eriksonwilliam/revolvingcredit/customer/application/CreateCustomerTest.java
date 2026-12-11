@@ -3,7 +3,7 @@ package com.eriksonwilliam.revolvingcredit.customer.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.eriksonwilliam.revolvingcredit.customer.CustomerCreated;
+import com.eriksonwilliam.revolvingcredit.customer.CustomerRegistered;
 import com.eriksonwilliam.revolvingcredit.customer.domain.CustomerId;
 import com.eriksonwilliam.revolvingcredit.customer.domain.CustomerStatus;
 import com.eriksonwilliam.revolvingcredit.customer.domain.InvalidCustomerDataException;
@@ -46,10 +46,10 @@ class CreateCustomerTest {
     }
 
     @Test
-    void publicaCustomerCreatedDepoisDeGravar() {
+    void publicaCustomerRegisteredDepoisDeGravar() {
         var id = createCustomer.execute(comando("ana@example.com", "12345678"));
 
-        assertThat(publicados).containsExactly(new CustomerCreated(id, AGORA));
+        assertThat(publicados).containsExactly(new CustomerRegistered(id, AGORA));
     }
 
     @Test

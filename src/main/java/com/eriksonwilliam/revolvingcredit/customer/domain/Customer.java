@@ -1,6 +1,6 @@
 package com.eriksonwilliam.revolvingcredit.customer.domain;
 
-import com.eriksonwilliam.revolvingcredit.customer.CustomerCreated;
+import com.eriksonwilliam.revolvingcredit.customer.CustomerRegistered;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,11 +44,11 @@ public final class Customer {
         }
     }
 
-    /** Cadastra um novo cliente ativo e registra {@link CustomerCreated}. */
+    /** Cadastra um novo cliente ativo e registra {@link CustomerRegistered}. */
     public static Customer register(CustomerId id, CustomerName name, EmailAddress email,
             IdentityDocument document, Instant now) {
         var customer = new Customer(id, name, email, document, CustomerStatus.ACTIVE, now, now);
-        customer.domainEvents.add(new CustomerCreated(id.value(), now));
+        customer.domainEvents.add(new CustomerRegistered(id.value(), now));
         return customer;
     }
 

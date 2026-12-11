@@ -6,7 +6,7 @@
  * tabela ou as classes internas deste módulo.
  *
  * <p>API publicada: somente o pacote raiz do módulo, que contém o evento
- * {@link com.eriksonwilliam.revolvingcredit.customer.CustomerCreated}. Os
+ * {@link com.eriksonwilliam.revolvingcredit.customer.CustomerRegistered}. Os
  * subpacotes {@code domain}, {@code application} e {@code infrastructure} são
  * internos.
  *

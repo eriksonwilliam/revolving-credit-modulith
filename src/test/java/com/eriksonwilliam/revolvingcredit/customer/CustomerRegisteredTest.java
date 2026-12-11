@@ -7,24 +7,24 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-class CustomerCreatedTest {
+class CustomerRegisteredTest {
 
     @Test
     void construtorCurtoUsaAVersaoAtualDoContrato() {
-        var evento = new CustomerCreated(UUID.randomUUID(), Instant.EPOCH);
+        var evento = new CustomerRegistered(UUID.randomUUID(), Instant.EPOCH);
 
-        assertThat(evento.version()).isEqualTo(CustomerCreated.CURRENT_VERSION).isEqualTo(1);
+        assertThat(evento.version()).isEqualTo(CustomerRegistered.CURRENT_VERSION).isEqualTo(1);
     }
 
     @Test
     void exigeIdentificadorEInstante() {
-        assertThatThrownBy(() -> new CustomerCreated(null, Instant.EPOCH)).hasMessage("customerId");
-        assertThatThrownBy(() -> new CustomerCreated(UUID.randomUUID(), null)).hasMessage("occurredAt");
+        assertThatThrownBy(() -> new CustomerRegistered(null, Instant.EPOCH)).hasMessage("customerId");
+        assertThatThrownBy(() -> new CustomerRegistered(UUID.randomUUID(), null)).hasMessage("occurredAt");
     }
 
     @Test
     void contratoSoTemIdentificadorEMetadados() {
-        assertThat(CustomerCreated.class.getRecordComponents())
+        assertThat(CustomerRegistered.class.getRecordComponents())
                 .extracting(component -> component.getName())
                 .containsExactly("customerId", "occurredAt", "version");
     }

@@ -18,7 +18,7 @@ public class ConsumerProbe {
     private volatile boolean failing;
 
     @ApplicationModuleListener
-    public void on(CustomerCreated event) {
+    public void on(CustomerRegistered event) {
         if (failing) {
             throw new IllegalStateException("falha simulada do consumidor");
         }

@@ -5,7 +5,7 @@
 Cadastro do titular do crédito: identidade, dados de contato e situação
 cadastral. O módulo é dono do agregado `Customer` e da tabela `customer`.
 Nenhum outro módulo acessa essa tabela ou as classes internas; os demais reagem
-ao evento publicado [`CustomerCreated`](#evento-customercreated).
+ao evento publicado [`CustomerRegistered`](#evento-customerregistered).
 
 Fora do escopo: análise de crédito, limite, aprovação, cobrança, autenticação.
 
@@ -14,7 +14,7 @@ Fora do escopo: análise de crédito, limite, aprovação, cobrança, autentica�
 ```
 com.eriksonwilliam.revolvingcredit.customer
 ├── package-info.java          @ApplicationModule(allowedDependencies = {})
-├── CustomerCreated.java       API pública: único tipo visível a outros módulos
+├── CustomerRegistered.java       API pública: único tipo visível a outros módulos
 ├── domain/                    Java puro: nenhum import de Spring, JDBC ou JPA
 │   ├── Customer               agregado raiz
 │   ├── CustomerId             UUID
@@ -68,7 +68,7 @@ Invariantes, todas cobertas por teste:
 6. o documento não tem método de alteração: é parte da identidade de negócio;
 7. igualdade pelo `id`; `toString` não expõe dados pessoais.
 
-Métodos: `register` (cadastro, registra `CustomerCreated`), `restore`
+Métodos: `register` (cadastro, registra `CustomerRegistered`), `restore`
 (reconstrução a partir do banco, sem eventos), `rename`, `changeEmail`,
 `deactivate`, `pullDomainEvents`.
 
@@ -112,7 +112,7 @@ iguais em países diferentes são documentos diferentes.
   `IdentityDocument.toString()` mostra `BR:******78`; `Customer`,
   `CreateCustomerCommand` e `CustomerView` não imprimem dado pessoal.
 - Mensagens de exceção nunca repetem o valor recebido.
-- O evento `CustomerCreated` não carrega dado pessoal.
+- O evento `CustomerRegistered` não carrega dado pessoal.
 - Verificado: o log completo do `mvn verify` (incluindo as falhas simuladas de
   consumidor) não contém o e-mail, o nome nem o documento usados nos testes.
 
@@ -164,17 +164,17 @@ Decisões:
 - **Sem ORM**: Spring JDBC com SQL parametrizado (`JdbcClient`); justificativa
   no [ADR-001](../adr/ADR-001-persistencia-e-eventos-do-customer.md).
 
-## Evento `CustomerCreated`
+## Evento `CustomerRegistered`
 
 ```java
-public record CustomerCreated(UUID customerId, Instant occurredAt, int version)
+public record CustomerRegistered(UUID customerId, Instant occurredAt, int version)
 ```
 
 | Campo | Significado |
 |---|---|
 | `customerId` | identificador do cliente criado |
 | `occurredAt` | instante do cadastro (UTC), igual ao `createdAt` |
-| `version` | versão do contrato; hoje `1` (`CustomerCreated.CURRENT_VERSION`) |
+| `version` | versão do contrato; hoje `1` (`CustomerRegistered.CURRENT_VERSION`) |
 
 - **Quando**: registrado pelo agregado em `Customer.register` e publicado por
   `CreateCustomer` na mesma transação que grava o cliente. Se a transação
@@ -200,7 +200,7 @@ O funcionamento do registro de publicações está em
 |---|---|---|
 | `CustomerNameTest`, `EmailAddressTest`, `IdentityDocumentTest`, `CustomerIdTest` | unitário | normalização, limites, rejeições, mascaramento |
 | `CustomerTest` | unitário | cadastro, evento, reconstrução, alterações, datas, inativação, igualdade |
-| `CustomerCreatedTest` | unitário | versão do contrato, campos obrigatórios, ausência de dados pessoais |
+| `CustomerRegisteredTest` | unitário | versão do contrato, campos obrigatórios, ausência de dados pessoais |
 | `CreateCustomerTest`, `FindCustomerTest` | unitário (fakes) | criação, publicação, duplicidade, dado inválido, consulta, inexistente |
 | `CustomerPersistenceIT` | integração | PostgreSQL real: ida e volta, unicidade, constraints |
 | `CustomerEventPublicationIT` | integração | registro transacional, rollback, falha de consumidor, reenvio |

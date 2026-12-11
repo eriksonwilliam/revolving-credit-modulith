@@ -91,7 +91,7 @@ tabelas de módulos diferentes.
   branches), sem novas exclusões.
 - Falhas na gravação, na publicação e na transação comprovadamente não deixam
   cliente sem evento nem evento sem cliente.
-- O próximo módulo consome `CustomerCreated` com `@ApplicationModuleListener`
+- O próximo módulo consome `CustomerRegistered` com `@ApplicationModuleListener`
   sem tocar em classes internas do `customer`.
 
 ### Negativas

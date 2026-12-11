@@ -12,7 +12,7 @@ código-fonte da versão 2.2.0 e nos testes de integração.
 
 ## Como funciona
 
-1. `CreateCustomer` grava o cliente e chama `ApplicationEventPublisher.publishEvent(CustomerCreated)`.
+1. `CreateCustomer` grava o cliente e chama `ApplicationEventPublisher.publishEvent(CustomerRegistered)`.
 2. Para **cada listener transacional** do evento (`@ApplicationModuleListener`
    ou `@TransactionalEventListener`), o Modulith insere uma linha em
    `event_publication` **dentro da transação corrente**.
@@ -23,7 +23,7 @@ código-fonte da versão 2.2.0 e nos testes de integração.
 
 **Importante:** sem nenhum listener transacional, publicar o evento **não grava
 nada** no registro — não há para quem entregar. Hoje nenhum módulo de produção
-consome `CustomerCreated`; o primeiro será o `creditline`. Os testes usam um
+consome `CustomerRegistered`; o primeiro será o `creditline`. Os testes usam um
 consumidor de teste (`ConsumerProbe`) que se comporta como o `creditline` vai se
 comportar.
 

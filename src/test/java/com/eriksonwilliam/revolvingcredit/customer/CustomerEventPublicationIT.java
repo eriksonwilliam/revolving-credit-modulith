@@ -45,7 +45,7 @@ class CustomerEventPublicationIT extends CustomerIntegrationTest {
         await().atMost(ESPERA).until(() -> consumer.hasReceived(id));
         await().atMost(ESPERA).untilAsserted(() -> {
             var publicacao = publicacaoUnica();
-            assertThat(publicacao.get("event_type")).isEqualTo(CustomerCreated.class.getName());
+            assertThat(publicacao.get("event_type")).isEqualTo(CustomerRegistered.class.getName());
             assertThat(publicacao.get("status")).isEqualTo("COMPLETED");
             assertThat(publicacao.get("completion_date")).isNotNull();
         });

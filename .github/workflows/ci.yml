@@ -88,8 +88,8 @@ jobs:
       - name: Flyway aplicou a linha de base
         run: |
           docker compose exec -T postgres sh -c \
-            'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select version || \":\" || success from flyway_schema_history"' \
-            | grep -qx '1:true'
+            'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F : -c "select version, success from flyway_schema_history"' \
+            | grep -qx '1:t'
 
       - name: Derrubar ambiente
         if: always()

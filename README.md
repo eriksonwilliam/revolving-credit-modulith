@@ -22,7 +22,7 @@ testes.
 Os outros seis módulos continuam só como pacotes reconhecidos pelo Spring
 Modulith, sem nenhuma funcionalidade. Ainda não há API HTTP de negócio: os casos
 de uso do `customer` são exercitados pelos testes de integração (decisão no
-[ADR-001](docs/adr/ADR-001-persistencia-e-eventos-do-customer.md)).
+[ADR-002](docs/adr/ADR-002-persistencia-e-eventos-do-customer.md)).
 
 ## O problema
 

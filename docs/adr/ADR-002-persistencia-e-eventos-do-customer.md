@@ -1,4 +1,4 @@
-# ADR-001 — Persistência e publicação de eventos no módulo `customer`
+# ADR-002 — Persistência e publicação de eventos no módulo `customer`
 
 - **Status:** aceito
 - **Data:** 2026-12-11

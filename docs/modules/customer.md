@@ -162,7 +162,7 @@ Decisões:
   a mesma do `TIMESTAMPTZ`, para que o instante lido seja idêntico ao gravado.
 - **Sem FK** para tabelas de outros módulos, nem de outros módulos para esta.
 - **Sem ORM**: Spring JDBC com SQL parametrizado (`JdbcClient`); justificativa
-  no [ADR-001](../adr/ADR-001-persistencia-e-eventos-do-customer.md).
+  no [ADR-002](../adr/ADR-002-persistencia-e-eventos-do-customer.md).
 
 ## Evento `CustomerRegistered`
 

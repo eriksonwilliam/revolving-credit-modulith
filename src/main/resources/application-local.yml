@@ -1,0 +1,15 @@
+# Desenvolvimento na máquina: banco do docker-compose exposto em localhost.
+# Usuário e senha continuam vindo do ambiente (veja .env.example).
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/revolving_credit}
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  structured:
+    format:
+      console: ""

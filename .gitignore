@@ -15,3 +15,13 @@ buildNumber.properties
 .project
 # JDT-specific (Eclipse Java Development Tools)
 .classpath
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Ambiente: segredos locais nunca são versionados
+.env
+.env.*
+!.env.example

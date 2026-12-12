@@ -14,7 +14,7 @@ código-fonte da versão 2.2.0 e nos testes de integração.
 
 1. `CreateCustomer` grava o cliente e chama `ApplicationEventPublisher.publishEvent(CustomerRegistered)`
    (o mesmo vale para `ApproveCreditLimit` com `CreditLimitApproved` e
-   `CloseInvoice` com `InvoiceClosed`).
+   `CloseInvoice` com `InvoiceClosed`, `PayInvoice` com `PaymentApplied`).
 2. Para **cada listener transacional** do evento (`@ApplicationModuleListener`
    ou `@TransactionalEventListener`), o Modulith insere uma linha em
    `event_publication` **dentro da transação corrente**.
@@ -29,8 +29,9 @@ nada** no registro — não há para quem entregar.
 | Evento | Consumidores de produção | Consumidores de teste |
 |---|---|---|
 | `CustomerRegistered` | `creditline.infrastructure.CustomerRegisteredListener` (abre a linha `PENDING`, idempotente) | `ConsumerProbe`, `RestartProbe` |
-| `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta, idempotente) | `ApprovedLimitProbe` |
-| `InvoiceClosed` | `payment.infrastructure.InvoiceClosedListener` (registra a fatura a pagar, idempotente pelo id da fatura) | `InvoiceClosedProbe` |
+| `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta, idempotente); `notification.infrastructure.NotificationListener` (registra a notificação, idempotente) | `ApprovedLimitProbe` |
+| `InvoiceClosed` | `payment.infrastructure.InvoiceClosedListener` (registra a fatura a pagar, idempotente pelo id da fatura); `notification.infrastructure.NotificationListener` | `InvoiceClosedProbe` |
+| `PaymentApplied` | `notification.infrastructure.NotificationListener` | `PaymentAppliedProbe` |
 
 O padrão comum aos módulos está no
 [ADR-002](../adr/ADR-002-eventos-com-registro-transacional.md).
@@ -76,7 +77,11 @@ Cada consumidor gera a sua própria linha em `event_publication`
 | Fechamento repetido do mesmo ciclo | nenhuma publicação nova | idem | `fechamentoRepetidoDoMesmoCicloDevolveAMesmaFaturaSemNovoEventoNemNovoSaldo` |
 | Reenvio de `InvoiceClosed` | evento desserializado igual ao original | Modulith + Jackson | `falhaDoConsumidorMantemAFaturaEPermiteReenvio` |
 | `InvoiceClosed` entregue mais de uma vez | um único registro no `payment`, valor inalterado | `ON CONFLICT (invoice_id) DO NOTHING` | `reentregaDoMesmoEventoNaoDuplicaNemAlteraOValor`, `fechamentoRepetidoNaoRegistraSegundaFaturaAPagar` |
-| `InvoiceClosed` inválido (versão desconhecida, total negativo) | nada gravado; publicação `FAILED` | validação no caso de uso do `payment` | `versaoDesconhecidaNaoGravaNadaEFicaComFalha`, `totalNegativoNaoGravaNadaEFicaComFalha` |
+| `InvoiceClosed` inválido (versão desconhecida, total negativo) | fatura não gravada; recusa gravada em `payment_rejected_event`; publicação `COMPLETED` | validação no caso de uso do `payment` | `versaoDesconhecidaNaoGravaAFaturaRegistraARecusaEConcluiAPublicacao`, `totalNegativoNaoGravaAFaturaRegistraARecusaEConcluiAPublicacao` |
+| `InvoiceClosed` inválido entregue de novo | uma única recusa | `ON CONFLICT (event_type, source_id) DO NOTHING` | `reentregaDeEventoInvalidoNaoDuplicaARecusa` |
+| Falha na transação do pagamento | nem pagamento, nem baixa na conta, nem publicação de `PaymentApplied` | transação do caso de uso | `pagamentoEPublicacaoSaoGravadosNaMesmaTransacao` |
+| Evento entregue mais de uma vez ao `notification` | uma única notificação, inalterada | `ON CONFLICT (kind, source_id) DO NOTHING` | `reentregaDoMesmoEventoNaoDuplicaNemAltera` |
+| Mesma chave de pagamento repetida | um pagamento, um evento | `ON CONFLICT (idempotency_key) DO NOTHING` | `mesmaChaveComMesmosDadosNaoBaixaDuasVezes`, `mesmaChaveEmPedidosSimultaneosBaixaUmaVezSo` |
 
 ### O que **não** é garantido e depende de decisões futuras
 
@@ -95,10 +100,13 @@ Cada consumidor gera a sua própria linha em `event_publication`
 - **Crescimento da tabela:** no modo `update` as publicações concluídas ficam.
   Será preciso limpar com `CompletedEventPublications.deletePublicationsOlderThan`
   ou trocar o modo para `delete`/`archive`.
-- **Evento inválido fica `FAILED` para sempre.** O `payment` recusa
-  `InvoiceClosed` de versão desconhecida ou com total negativo; reenviar não
-  resolve. Não há fila de descarte nem `applyAbandonPolicy` configurada: hoje,
-  a publicação fica visível no registro para tratamento manual.
+- **Evento inválido não fica falhando.** O `payment` recusa `InvoiceClosed` de
+  versão desconhecida ou com total negativo, grava a recusa em
+  `payment_rejected_event` e conclui a publicação. Só um evento que nem
+  desserializa (moeda fora da ISO 4217) fica `FAILED`.
+- **Falha transitória sem retry automático.** Uma publicação `FAILED` por banco
+  fora, por exemplo, espera reinicialização ou reenvio manual. Política de
+  retry: issue #12.
 - **Publicações paradas:** a 2.2.0 tem detecção de publicações paradas
   (`spring.modulith.events.staleness.*`), não configurada ainda.
 
@@ -121,7 +129,7 @@ Automaticamente:
 ```bash
 # só os testes de integração do registro; o gate de cobertura é desligado porque
 # a execução parcial não cobre o projeto inteiro
-mvn verify -Dit.test='CustomerEvent*IT,CreditLineEventFlowIT,InvoiceClosingIT,PaymentModuleIT' -Djacoco.skip=true
+mvn verify -Dit.test='CustomerEvent*IT,CreditLineEventFlowIT,InvoiceClosingIT,PaymentModuleIT,PaymentIT' -Djacoco.skip=true
 ```
 
 Manualmente, com o Docker Compose:

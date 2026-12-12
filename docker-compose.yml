@@ -1,7 +1,9 @@
 # Sobe PostgreSQL e a aplicação. Requer um arquivo .env (copie de .env.example).
 #
 # Portas publicadas no host:
-#   8080 (APP_PORT)      -> aplicação; saúde em /actuator/health
+#   8080 (APP_PORT)      -> aplicação, só em 127.0.0.1: a API não tem autenticação
+#                           nesta fase (issue #12). Saúde em /actuator/health,
+#                           Swagger UI em /docs.
 #   5432 (POSTGRES_PORT) -> PostgreSQL, só em 127.0.0.1, para o perfil local
 name: revolving-credit
 
@@ -41,7 +43,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
       TZ: UTC
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     networks:
       - backend
     restart: unless-stopped

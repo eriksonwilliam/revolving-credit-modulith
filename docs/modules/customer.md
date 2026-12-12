@@ -123,8 +123,10 @@ iguais em países diferentes são documentos diferentes.
 | `CreateCustomer.execute` | `CreateCustomerCommand(name, email, documentCountry, documentNumber)` | `UUID` do cliente | `InvalidCustomerDataException`, `DuplicateCustomerException` |
 | `FindCustomer.byId` | `UUID` | `CustomerView` | `CustomerNotFoundException` |
 
-Mapeamento previsto quando houver HTTP: `InvalidCustomerDataException` → 400,
-`CustomerNotFoundException` → 404, `DuplicateCustomerException` → 409.
+HTTP desde a fase 4: `POST /customers` responde 201 só com o id;
+`InvalidCustomerDataException` → 400 e `DuplicateCustomerException` → 409 (ver
+[API](../api.md)). Não há rota de consulta de cliente, então
+`CustomerNotFoundException` não chega à borda.
 
 `DuplicateCustomerException` não informa se colidiu o e-mail ou o documento,
 para não confirmar a existência de um dado específico.

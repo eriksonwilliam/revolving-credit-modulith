@@ -35,9 +35,11 @@ public abstract class CreditLineIntegrationTest {
         await().atMost(ESPERA).until(() -> count(
                 "select count(*) from event_publication where completion_date is null and status <> 'FAILED'") == 0);
         jdbc.sql("delete from event_publication").update();
+        jdbc.sql("delete from notification").update();
         // A aprovação abre uma conta no account; limpar só o creditline deixaria
         // contas órfãs de um teste para o outro.
         jdbc.sql("delete from account_limit_reservation").update();
+        jdbc.sql("delete from account_payment").update();
         jdbc.sql("delete from account").update();
         jdbc.sql("delete from credit_line").update();
         jdbc.sql("delete from customer").update();

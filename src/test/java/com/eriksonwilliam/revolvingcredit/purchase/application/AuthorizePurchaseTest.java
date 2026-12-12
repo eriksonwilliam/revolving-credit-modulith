@@ -52,7 +52,7 @@ class AuthorizePurchaseTest {
 
     @Test
     void reservaOLimiteComOIdDaCompraEGravaACompra() {
-        var id = comConta(reservas::add).execute(comando("400.005"));
+        var id = comConta(reservas::add).execute(comando("400.000"));
 
         var valor = Money.of(new BigDecimal("400.00"), "BRL");
         assertThat(id).isEqualTo(COMPRA);
@@ -93,6 +93,18 @@ class AuthorizePurchaseTest {
                 .isInstanceOfSatisfying(PurchaseRefusedException.class, erro ->
                         assertThat(erro.reason()).isEqualTo(Reason.CURRENCY_MISMATCH));
         assertThat(gravadas).isEmpty();
+    }
+
+    @Test
+    void valorComMaisDeDuasCasasOuForaDoTetoEhRecusadoSemReservarNemGravar() {
+        var caso = comConta(reservas::add);
+
+        for (var valor : new String[] {"400.005", "0.001", "100000000000000000", "-100000000000000000"}) {
+            assertThatThrownBy(() -> caso.execute(comando(valor))).isInstanceOf(InvalidMoneyException.class);
+        }
+        assertThat(caso.execute(comando("99999999999999999.99"))).isEqualTo(COMPRA);
+        assertThat(reservas).hasSize(1);
+        assertThat(gravadas).hasSize(1);
     }
 
     @Test

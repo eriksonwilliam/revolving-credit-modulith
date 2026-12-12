@@ -51,11 +51,15 @@ public abstract class PurchaseIntegrationTest {
         await().atMost(ESPERA).until(() -> count(
                 "select count(*) from event_publication where completion_date is null and status <> 'FAILED'") == 0);
         jdbc.sql("delete from event_publication").update();
+        jdbc.sql("delete from notification").update();
+        jdbc.sql("delete from payment_rejected_event").update();
+        jdbc.sql("delete from invoice_payment").update();
         jdbc.sql("delete from payable_invoice").update();
         jdbc.sql("delete from invoice_line").update();
         jdbc.sql("delete from invoice").update();
         jdbc.sql("delete from purchase").update();
         jdbc.sql("delete from account_limit_reservation").update();
+        jdbc.sql("delete from account_payment").update();
         jdbc.sql("delete from account").update();
         jdbc.sql("delete from credit_line").update();
         jdbc.sql("delete from customer").update();

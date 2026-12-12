@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.account.domain;
 
 import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
+import com.eriksonwilliam.revolvingcredit.account.PaymentExceedsOutstandingBalanceException;
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.time.Instant;
 import java.util.List;
@@ -22,9 +23,10 @@ import java.util.UUID;
  *   <li>cada corte faturado é posterior ao anterior.</li>
  * </ul>
  *
- * <p>O saldo devedor nasce zerado e só cresce no faturamento de um ciclo, que
- * move o valor do reservado para o saldo: o disponível não muda. Nenhuma
- * operação o reduz ainda (pagamento e encargos estão fora do escopo).
+ * <p>O saldo devedor nasce zerado, cresce no faturamento de um ciclo (que move
+ * o valor do reservado para o saldo, sem mudar o disponível) e cai no
+ * pagamento (que libera o mesmo valor no disponível). Não há saldo credor nem
+ * encargos.
  *
  * <p>Igualdade pelo identificador.
  */
@@ -166,6 +168,31 @@ public final class Account {
         lastBilledCycleEnd = cycleEnd;
         updatedAt = now;
         return total;
+    }
+
+    /**
+     * Aplica um pagamento: o saldo devedor cai pelo valor e o disponível sobe o mesmo tanto.
+     *
+     * @throws InvalidAccountDataException se o valor não for maior que zero ou o instante retroceder
+     * @throws com.eriksonwilliam.revolvingcredit.shared.CurrencyMismatchException se a moeda não for a da conta
+     * @throws PaymentExceedsOutstandingBalanceException se o valor for maior que o saldo devedor
+     */
+    public AppliedPayment applyPayment(UUID paymentId, Money amount, Instant now) {
+        Objects.requireNonNull(paymentId, "paymentId");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(now, "now");
+        if (!amount.isPositive()) {
+            throw new InvalidAccountDataException("amount", "deve ser maior que zero");
+        }
+        if (amount.isGreaterThan(outstandingBalance)) {
+            throw new PaymentExceedsOutstandingBalanceException(customerId);
+        }
+        if (now.isBefore(updatedAt)) {
+            throw new InvalidAccountDataException("updatedAt", "não pode retroceder");
+        }
+        outstandingBalance = outstandingBalance.minus(amount);
+        updatedAt = now;
+        return new AppliedPayment(paymentId, id, amount, now);
     }
 
     public AccountId id() {

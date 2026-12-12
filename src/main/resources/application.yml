@@ -32,6 +32,12 @@ spring:
       # Exige consumidores idempotentes; ver docs/modules/event-publication-registry.md.
       republish-outstanding-events-on-restart: ${EVENTS_REPUBLISH_ON_RESTART:true}
 
+# Contrato OpenAPI em /v3/api-docs e Swagger UI em /docs. Sem autenticação nesta
+# fase: o compose publica a porta só em 127.0.0.1 (limitação, issue #12).
+springdoc:
+  swagger-ui:
+    path: /docs
+
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful

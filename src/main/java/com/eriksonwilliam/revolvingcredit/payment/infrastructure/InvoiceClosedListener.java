@@ -10,8 +10,9 @@ import org.springframework.modulith.events.ApplicationModuleListener;
  * uso. É o único ponto do módulo que conhece o {@code billing}.
  *
  * <p>Roda depois do commit do fechamento, em outra thread e transação própria.
- * Evento inválido faz o caso de uso lançar exceção: nada é gravado e a
- * publicação fica {@code FAILED} no registro, visível para inspeção.
+ * Evento inválido não grava a fatura: o caso de uso guarda a recusa em
+ * {@code payment_rejected_event} e a publicação conclui, em vez de ficar
+ * falhando a cada reenvio. Exceção aqui é só falha transitória.
  */
 class InvoiceClosedListener {
 

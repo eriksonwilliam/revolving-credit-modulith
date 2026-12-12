@@ -2,9 +2,38 @@
 
 [![CI](https://github.com/eriksonwilliam/revolving-credit-modulith/actions/workflows/ci.yml/badge.svg)](https://github.com/eriksonwilliam/revolving-credit-modulith/actions/workflows/ci.yml)
 
-Monólito modular para uma plataforma de crédito rotativo, escrito em Java com
-Spring Boot e Spring Modulith, com os limites arquiteturais verificados por
-testes.
+## Summary
+
+A modular monolith for a fictional revolving credit platform (the model behind a
+credit card), built with Java 25, Spring Boot 4.2 and Spring Modulith 2.2 on
+PostgreSQL. Seven domain modules (customer, credit line, account, purchase,
+billing, payment and notification) live in one application and one database.
+Their boundaries are enforced by tests rather than by convention.
+
+- **Verified boundaries.** `ApplicationModules.verify()` and ArchUnit rules
+  break the build on any undeclared dependency or access to another module's
+  internals.
+- **Transactional domain events.** Events are stored in the same transaction as
+  the change through the Spring Modulith event publication registry, and every
+  consumer is idempotent.
+- **Money as a value object.** Amounts are always `Money` (`BigDecimal`, scale
+  2, ISO 4217), never `double`.
+- **The whole journey over HTTP.** Registration, credit limit approval,
+  purchase, invoice closing and idempotent payment, with OpenAPI at `/docs`.
+- **Observability without personal data.** OpenTelemetry traces across modules
+  and async listeners, and business metrics with closed tag sets. A scan test
+  proves that spans, metrics and logs carry no personal data or monetary
+  amounts.
+- **Quality gate.** 100% line and branch coverage enforced in the build;
+  integration tests against real PostgreSQL via Testcontainers; a CI smoke test
+  that runs the full journey on Docker Compose.
+- **Documentation checked against the code.** Architecture decisions are
+  recorded in ADR-000 to ADR-005, and the C4 and module diagrams are verified
+  against the code.
+
+The domain is fictional and the implementation is original. Interest, fees,
+due dates, credit policy and authentication are out of scope for v1.0; see
+[Limitações](#limitações).
 
 > **Implementação independente e genérica.** O domínio é inspirado em problemas
 > reais de crédito rotativo, mas todo o código, as regras e a modelagem deste
@@ -20,221 +49,235 @@ testes.
 | 2 | `account` (conta aberta por `CreditLimitApproved`, reserva de limite com lock) e `purchase` (autorização e recusa sem efeito colateral) | concluída |
 | 3 | `billing` (fechamento da fatura do ciclo, reserva vira saldo devedor, evento `InvoiceClosed`) e consumidor mínimo no `payment` (fatura a pagar, idempotente) | concluída |
 | 4 | `payment` (pagamento total e parcial com chave de idempotência, libera limite, evento `PaymentApplied`), `notification` (registro auditável por evento) e API REST mínima com OpenAPI em `/docs` e erros `ProblemDetail` | concluída |
-| 5 | observabilidade: health e metrics no actuator, traces Micrometer/OpenTelemetry na jornada, métricas de negócio, logs sem dado pessoal; diagramas de módulos do Documenter e C4 de contexto e contêineres | em revisão |
-
-A jornada inteira roda por HTTP: cadastro, aprovação de limite, compra,
-fechamento da fatura, pagamento e consulta da conta. Rotas, erros e
-idempotência em [docs/api.md](docs/api.md). Saúde, métricas, traces e logs em
-[docs/observability.md](docs/observability.md); arquitetura em C4 e diagramas
-de módulos em [docs/architecture/c4.md](docs/architecture/c4.md).
-
-> **Limitação explícita: a política de crédito está fora do escopo.** O
-> `creditline` aprova o limite com o valor **informado por quem chama** o caso
-> de uso `ApproveCreditLimit`; não existe regra, faixa ou valor padrão que
-> decida quanto conceder. Detalhes e demais limitações no
-> [ADR-001](docs/adr/ADR-001-monolito-modular.md#limitações-conhecidas).
-
-> **Limitação explícita: juros de rotativo e qualquer encargo estão fora da
-> v1.** A fatura é só a soma das compras do ciclo; não há taxa, multa, tarifa
-> nem regra de cobrança. O ciclo é identificado por (cliente, corte) informado
-> por quem chama: não há calendário de fechamento, agendamento nem vencimento.
-> Ver [docs/modules/billing.md](docs/modules/billing.md).
-
-> **Limitação explícita: API sem autenticação.** Qualquer chamador que alcance
-> a porta opera qualquer conta. O compose publica a aplicação, inclusive o
-> Swagger UI, **só em `127.0.0.1`**. Autenticação e autorização por dono da
-> conta ficam para a issue #12, antes de qualquer exposição fora da máquina
-> local. Ver [docs/api.md](docs/api.md).
-
-> **Limitação explícita: notificação sem envio.** O `notification` grava um
-> registro auditável por fato (limite aprovado, fatura fechada, pagamento
-> aplicado), sem e-mail, SMS ou push e sem dado pessoal. Ver
-> [docs/modules/notification.md](docs/modules/notification.md).
-
-> **Limitação explícita: pagamento sem saldo credor.** Pagamento acima do saldo
-> da fatura é recusado; não há vencimento, pagamento mínimo nem alocação entre
-> faturas. Ver [docs/modules/payment.md](docs/modules/payment.md).
-
-> **Limitação explícita: sem coletor de traces.** Os traces só saem do
-> processo quando `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` é configurado; o compose
-> não sobe coletor nem visualizador. A amostragem padrão de 100% serve ao uso
-> local, e produção pediria menos. Ver
-> [docs/observability.md](docs/observability.md).
-
-> **Pendências com destino na issue #12:** nova tentativa automática para
-> falha transitória de consumidor de evento (hoje a publicação fica `FAILED`
-> até reinício ou reenvio manual); chave de idempotência na compra; CodeQL e
-> Dependabot na CI; autenticação e autorização.
+| 5 | observabilidade: health e metrics no actuator, traces Micrometer/OpenTelemetry na jornada, métricas de negócio, logs sem dado pessoal; diagramas de módulos do Documenter e C4 de contexto e contêineres | concluída |
+| 6 | README completo, ADR-005 (extração futura do `billing`) e preparação da v1.0 | em revisão |
 
 ## O problema
 
-Crédito rotativo (o modelo de um cartão de crédito) parece simples — um limite,
-compras, uma fatura, um pagamento — mas concentra regras que mudam em ritmos
+Crédito rotativo (o modelo de um cartão de crédito) parece simples: um limite,
+compras, uma fatura e um pagamento. Mas concentra regras que mudam em ritmos
 diferentes e se cruzam o tempo todo:
 
 - o **limite** é concedido e revisado por políticas de crédito;
 - cada **compra** consome limite disponível no momento da autorização;
-- o **fechamento do ciclo** consolida lançamentos e calcula encargos;
-- o **pagamento** libera limite e precisa ser alocado entre fatura e saldo;
+- o **fechamento do ciclo** consolida as compras numa fatura;
+- o **pagamento** baixa a fatura e libera limite;
 - o titular precisa ser **notificado** de cada um desses fatos.
 
 Quando tudo isso vive num único modelo compartilhado, qualquer mudança em
-cobrança quebra autorização de compra, e vice-versa. O sistema que este
-repositório pretende construir resolve o ciclo de vida completo do crédito
-rotativo mantendo cada uma dessas responsabilidades isolada.
+cobrança quebra autorização de compra, e vice-versa. Este repositório cobre o
+ciclo de vida do crédito rotativo mantendo cada uma dessas responsabilidades
+isolada.
 
-## Tese arquitetural
+## Tese: monólito modular com limites verificados
 
 Os limites entre as áreas do domínio devem ser **explícitos e verificados
-automaticamente**, não apenas uma convenção de pastas. Cada módulo:
+automaticamente**, e não apenas uma convenção de pastas. Cada módulo:
 
 - expõe só o que declara como API; o resto é interno;
 - declara de quais módulos pode depender (`allowedDependencies`);
-- se comunica com os demais preferencialmente por eventos de domínio.
+- se comunica com os demais por eventos de domínio, ou por uma porta síncrona
+  da API pública do outro módulo quando a operação precisa ser atômica.
 
-O teste `ModularityTests` executa `ApplicationModules.verify()` a cada build:
-dependência circular, acesso a pacote interno ou dependência não declarada
-quebra o build. As dependências entre módulos de domínio são só estas, todas
-pela API pública do módulo de destino:
+`ModularityTests` executa `ApplicationModules.verify()` e regras ArchUnit a
+cada build. Dependência circular, acesso a pacote interno ou dependência não
+declarada quebra o build.
 
-| De | Para | Por |
-|---|---|---|
-| `creditline` | `customer` | evento `CustomerRegistered` |
-| `account` | `creditline` | evento `CreditLimitApproved` |
-| `purchase` | `account` | porta síncrona `AccountLimits`, na mesma transação da compra |
-| `billing` | `account` | porta síncrona `AccountBilling`, na mesma transação do fechamento |
-| `payment` | `billing` | evento `InvoiceClosed` |
-| `payment` | `account` | porta síncrona `AccountPayments`, na mesma transação do pagamento |
-| `notification` | `creditline`, `billing`, `payment` | eventos `CreditLimitApproved`, `InvoiceClosed` e `PaymentApplied` |
+O deploy é um só, e o banco também (fronteira de dados por módulo,
+[ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md)):
 
-O `customer` declara `allowedDependencies = {}`. A integração assíncrona é por
-eventos publicados com o
-[Event Publication Registry](docs/modules/event-publication-registry.md) do
-Spring Modulith, gravados na mesma transação da operação de negócio.
+- **Transação local entre módulos** quando a operação precisa ser atômica,
+  como reservar limite na compra ou transformar reservas em saldo no
+  fechamento. Não há saga nem compensação.
+- **Isolamento de microsserviço sem custo de rede.** O Spring Modulith dá
+  dependências declaradas e eventos entre módulos sem latência, serialização ou
+  consistência eventual obrigatória.
+- **Caminho de extração preservado.** O
+  [ADR-005](docs/adr/ADR-005-billing-como-primeiro-candidato-a-servico.md)
+  registra o `billing` como primeiro candidato, o que mudaria e quais sinais
+  justificariam extrair.
 
-Dinheiro é sempre o tipo de valor `Money` (`BigDecimal`, escala 2,
-`HALF_EVEN`, moeda ISO 4217), no módulo aberto `shared`, que só pode conter
-records e exceções dependentes do JDK
-([ADR-004](docs/adr/ADR-004-money-objeto-de-valor.md)).
+Não há, hoje, motivo explícito para microsserviços: time separado, escala
+independente ou ciclo de deploy distinto. A decisão, com consequências boas e
+ruins, está no [ADR-001](docs/adr/ADR-001-monolito-modular.md).
 
-## Por que monólito modular
+## Arquitetura
 
-- **Um deploy, um banco, uma transação** quando necessário: as regras de
-  crédito ainda estão sendo descobertas, e consistência transacional é barata
-  dentro de um processo.
-- **Limites fortes sem custo de rede**: o Spring Modulith dá o isolamento que se
-  buscaria com microserviços (dependências declaradas, eventos entre módulos)
-  sem latência, serialização ou consistência eventual obrigatória.
-- **Caminho de extração preservado**: um módulo que precise de escala ou ciclo
-  de deploy independentes já tem fronteira e contrato definidos.
-- Não há, hoje, motivo explícito para microserviços (time separado, escala
-  independente ou ciclo de deploy distinto). A decisão, com consequências boas
-  e ruins, está no [ADR-001](docs/adr/ADR-001-monolito-modular.md); a stack, no
-  [ADR-000](docs/adr/ADR-000-stack.md); o banco único com fronteira de dados
-  por módulo, no [ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md).
+Contêineres e módulos (C4 nível 2). As setas tracejadas são eventos de domínio
+gravados no registro transacional; as contínuas são chamadas síncronas à API
+pública do módulo, na mesma transação.
 
-## Tecnologias
+```mermaid
+flowchart TB
+    chamador["<b>Quem chama a API</b><br/>[Pessoa ou sistema]"]
 
-| Tecnologia | Versão | Papel |
-|---|---|---|
-| Java (Temurin) | 25 | Linguagem e runtime (LTS) |
-| Spring Boot | 4.2.0 | Base da aplicação |
-| Spring Modulith | 2.2.0 | Detecção e verificação dos módulos; registro de publicação de eventos (JDBC) |
-| Maven | 3.9+ | Build |
-| PostgreSQL | 18.7 | Banco de dados |
-| Flyway | 12.11.0 (gerenciado pelo Boot) | Migrations versionadas |
-| JUnit Jupiter | 6.1.3 (gerenciado pelo Boot) | Testes |
-| Testcontainers | 2.0.5 (gerenciado pelo Boot) | PostgreSQL real nos testes de integração |
-| springdoc-openapi | 3.2.1 | Contrato OpenAPI em `/v3/api-docs` e Swagger UI em `/docs` |
-| Micrometer Tracing + OpenTelemetry | gerenciados pelo Boot | Traces da jornada, exportação OTLP opcional |
-| JaCoCo | 0.8.16 | Gate de cobertura (linha e branch em 100%) |
-| Docker Compose | v2+ | Ambiente local |
-| GitHub Actions | — | Integração contínua |
+    subgraph sistema["Revolving Credit [Sistema de software]"]
+        subgraph ctr_app["<b>app</b> [Contêiner: Java 25, Spring Boot 4.2, Spring Modulith 2.2]<br/>API REST com OpenAPI em /docs; actuator só com health e metrics"]
+            mod_customer["<b>customer</b><br/>[Módulo]<br/>Cadastro do cliente"]
+            mod_creditline["<b>creditline</b><br/>[Módulo]<br/>Linha de crédito e aprovação do limite"]
+            mod_account["<b>account</b><br/>[Módulo]<br/>Conta, limite disponível e reserva"]
+            mod_purchase["<b>purchase</b><br/>[Módulo]<br/>Autorização e recusa de compra"]
+            mod_billing["<b>billing</b><br/>[Módulo]<br/>Fechamento da fatura do ciclo"]
+            mod_payment["<b>payment</b><br/>[Módulo]<br/>Pagamento idempotente da fatura"]
+            mod_notification["<b>notification</b><br/>[Módulo]<br/>Registro auditável por fato"]
+            mod_shared["<b>shared</b><br/>[Módulo compartilhado]<br/>Money; usado por creditline, account,<br/>purchase, billing e payment"]
+        end
+        ctr_postgres[("<b>postgres</b><br/>[Contêiner: PostgreSQL 18.7]<br/>Tabelas de cada módulo e event_publication,<br/>o registro transacional de eventos")]
+    end
 
-As justificativas e a compatibilidade entre versões estão no
-[ADR-000](docs/adr/ADR-000-stack.md).
+    coletor["<b>Coletor OTLP</b><br/>[Sistema externo, opcional]"]
 
-## Módulos
+    chamador -- "HTTP/JSON, 127.0.0.1" --> ctr_app
 
-```
-src/main/java/com/eriksonwilliam/revolvingcredit/
-├── RevolvingCreditApplication.java
-├── customer/       identidade e dados cadastrais do titular
-├── creditline/     concessão, revisão e vigência do limite de crédito
-├── account/        conta rotativa: saldo devedor e limite disponível
-├── purchase/       autorização e registro de compras contra o limite
-├── billing/        fechamento da fatura do ciclo (sem encargos na v1)
-├── payment/        fatura a pagar e pagamentos idempotentes
-├── notification/   registro auditável de notificações, a partir de eventos
-└── shared/         módulo aberto: só tipos de valor puros (Money)
+    mod_customer -. "CustomerRegistered" .-> mod_creditline
+    mod_creditline -. "CreditLimitApproved" .-> mod_account
+    mod_creditline -. "CreditLimitApproved" .-> mod_notification
+    mod_billing -. "InvoiceClosed" .-> mod_payment
+    mod_billing -. "InvoiceClosed" .-> mod_notification
+    mod_payment -. "PaymentApplied" .-> mod_notification
+
+    mod_purchase -- "reserva limite" --> mod_account
+    mod_billing -- "fecha o ciclo da conta" --> mod_account
+    mod_payment -- "aplica o pagamento na conta" --> mod_account
+
+    ctr_app -- "JDBC; Flyway; eventos gravados<br/>na transação de quem publica" --> ctr_postgres
+    ctr_app -. "OTLP/HTTP, opcional" .-> coletor
+
+    classDef pessoa fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef modulo fill:#85bbf0,stroke:#5d82a8,color:#000000
+    classDef banco fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef sistemaExterno fill:#999999,stroke:#6b6b6b,color:#ffffff
+    class chamador pessoa
+    class mod_customer,mod_creditline,mod_account,mod_purchase,mod_billing,mod_payment,mod_notification,mod_shared modulo
+    class ctr_postgres banco
+    class coletor sistemaExterno
 ```
 
-Cada pacote tem um `package-info.java` com `@ApplicationModule`, que documenta
-a responsabilidade do módulo e fecha suas dependências. Os sete módulos de
-domínio têm implementação, todos com a mesma estrutura hexagonal:
+- Contexto, contêineres e legenda completa em
+  [docs/architecture/c4.md](docs/architecture/c4.md).
+- Diagramas de módulos gerados pelo Spring Modulith Documenter em
+  [docs/architecture/modulith/](docs/architecture/modulith/). São PlantUML e o
+  GitHub mostra como texto.
+
+Os dois tipos de diagrama são conferidos contra o código por
+`C4DocumentationTests` e `ArchitectureDocumentationTests`. Este diagrama do
+README é conferido como cópia idêntica do de `c4.md`.
+
+Cada módulo segue a mesma estrutura hexagonal:
 
 ```
 <módulo>/
-├── <API pública>     evento (customer, creditline, billing, payment) ou portas e exceções (account)
+├── <API pública>     eventos, portas e exceções que outros módulos podem usar
 ├── domain/           agregado e objetos de valor, sem Spring
 ├── application/      casos de uso e portas
-└── infrastructure/   JDBC, listeners de eventos, configuração dos beans;
-    └── web/          controllers e mapeamento de erros do módulo para ProblemDetail
+└── infrastructure/   JDBC, listeners de eventos e configuração dos beans
+    └── web/          controllers e mapeamento de erros para ProblemDetail
 ```
 
-Detalhes em [customer](docs/modules/customer.md),
-[creditline](docs/modules/creditline.md), [account](docs/modules/account.md),
-[purchase](docs/modules/purchase.md), [billing](docs/modules/billing.md),
-[payment](docs/modules/payment.md) e [notification](docs/modules/notification.md).
-A API HTTP está em [docs/api.md](docs/api.md).
+| Módulo | Responsabilidade | Documentação |
+|---|---|---|
+| `customer` | cadastro do titular | [customer](docs/modules/customer.md) |
+| `creditline` | linha de crédito e aprovação do limite | [creditline](docs/modules/creditline.md) |
+| `account` | conta, limite disponível, reserva e saldo devedor | [account](docs/modules/account.md) |
+| `purchase` | autorização e recusa de compra | [purchase](docs/modules/purchase.md) |
+| `billing` | fechamento da fatura do ciclo | [billing](docs/modules/billing.md) |
+| `payment` | fatura a pagar e pagamento idempotente | [payment](docs/modules/payment.md) |
+| `notification` | registro auditável de cada fato | [notification](docs/modules/notification.md) |
+| `shared` | módulo aberto, só com tipos de valor puros (`Money`) | [ADR-004](docs/adr/ADR-004-money-objeto-de-valor.md) |
 
-Migrations ficam em `src/main/resources/db/migration/`, numa pasta por dono
-(`customer/`, `modulith/`, `creditline/`, `account/`, `purchase/`, `billing/`,
-`payment/`, `notification/`), com numeração global única: V1 linha de base, V2
-`customer`, V3 registro de eventos, V4 `credit_line`, V5 `account` e
-`account_limit_reservation`, V6 `purchase`, V7 faturamento no `account`, V8
-`invoice` e `invoice_line`, V9 `payable_invoice`, V10 `account_payment`, V11
-pagamentos (`amount_paid`, `invoice_payment`, `payment_rejected_event`), V12
-`notification`. Não há FK entre tabelas de módulos diferentes; as únicas FKs
-são internas ao `account`, ao `billing` e ao `payment`
-([ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md)).
+Cada tabela tem um único módulo dono, e as migrations ficam numa pasta por dono
+em `src/main/resources/db/migration/` (V1 a V12). Não há chave estrangeira
+entre módulos.
 
-## Pré-requisitos
+## Catálogo de eventos
 
-- JDK 25 (o build falha com mensagem clara em versões anteriores, via
-  `maven-enforcer-plugin`)
-- Maven 3.9 ou superior
-- Docker com Docker Compose v2 (para os testes de integração e o ambiente
-  local)
+Todos os eventos são gravados em `event_publication` na transação de quem
+publica. Os listeners rodam depois do commit, cada um em transação própria, e
+são idempotentes. Detalhes em
+[ADR-002](docs/adr/ADR-002-eventos-com-registro-transacional.md) e
+[docs/modules/event-publication-registry.md](docs/modules/event-publication-registry.md).
 
-Não é preciso ter PostgreSQL instalado: os testes usam Testcontainers e o
+| Evento | Produtor | Consumidores | Versão |
+|---|---|---|---|
+| `CustomerRegistered` | `customer` | `creditline` | 1 |
+| `CreditLimitApproved` | `creditline` | `account`, `notification` | 1 |
+| `InvoiceClosed` | `billing` | `payment`, `notification` | 1 |
+| `PaymentApplied` | `payment` | `notification` | 1 |
+
+Cada evento carrega `version`. O `payment` recusa uma versão de `InvoiceClosed`
+que não conhece: grava a recusa em `payment_rejected_event` e conclui a
+publicação. A tabela acima é conferida contra os listeners reais e o
+`CURRENT_VERSION` de cada evento por `ReadmeDocumentationTests`.
+
+## Jornada completa
+
+Toda a jornada roda por HTTP; rotas, erros e idempotência em
+[docs/api.md](docs/api.md), e o contrato OpenAPI em `/v3/api-docs` com Swagger
+UI em `/docs`.
+
+| Passo | Requisição | Resposta |
+|---|---|---|
+| 1. Cadastro | `POST /customers` | `201` com `customerId`; a linha de crédito nasce `PENDING` por `CustomerRegistered` |
+| 2. Aprovação do limite | `POST /customers/{customerId}/credit-limit` | `200`; a conta abre por `CreditLimitApproved` |
+| 3. Compra | `POST /purchases` | `201` autorizada, com reserva do limite; `422` recusada sem efeito |
+| 4. Fechamento do ciclo | `POST /invoices` com `cycleEnd` | `200` com `invoiceId`; reservas viram saldo e `InvoiceClosed` registra a fatura a pagar |
+| 5. Fatura a pagar | `GET /payable-invoices/{invoiceId}` | `200` |
+| 6. Pagamento | `POST /payments` com `Idempotency-Key` | `201` aplicado; `200` com `replayed: true` na repetição; `409` com a mesma chave e outro corpo |
+| 7. Conta | `GET /accounts/{customerId}` | `200` com saldo devedor e disponível |
+
+Os passos 2 e 3 dependem de eventos assíncronos. Logo depois do passo anterior,
+a resposta pode ser `404` por um instante; o
+[`scripts/smoke-journey.sh`](scripts/smoke-journey.sh) repete a chamada até o
+status esperado. Esse script percorre a jornada inteira, inclusive a repetição
+idempotente do pagamento, e roda na CI contra o Docker Compose.
+
+## Como rodar
+
+### Pré-requisitos
+
+- JDK 25. O build falha com mensagem clara em versões anteriores, via
+  `maven-enforcer-plugin`.
+- Maven 3.9 ou superior.
+- Docker com Docker Compose v2, para os testes de integração e o ambiente
+  local.
+
+Não é preciso ter PostgreSQL instalado: os testes usam Testcontainers, e o
 ambiente local usa o Docker Compose.
 
-## Configuração
+Se o JDK padrão da máquina não for o 25, aponte `JAVA_HOME` para ele antes de
+rodar o Maven:
 
-A aplicação lê a conexão do ambiente e **não sobe** sem ela:
+```bash
+export JAVA_HOME=/caminho/para/jdk-25          # bash (Linux, macOS, Git Bash)
+```
 
-| Variável | Obrigatória | Descrição |
+```powershell
+$env:JAVA_HOME = "C:\caminho\para\jdk-25"      # PowerShell
+```
+
+### Com Docker Compose
+
+```bash
+cp .env.example .env   # troque POSTGRES_PASSWORD
+docker compose up -d --build
+curl http://localhost:8080/actuator/health/readiness   # repita até {"status":"UP"}
+bash scripts/smoke-journey.sh   # jornada completa por HTTP
+```
+
+O serviço `app` não tem healthcheck no compose: `docker compose up --wait`
+garante só o PostgreSQL saudável, e a aplicação ainda leva alguns segundos para
+aplicar as migrations e ficar pronta. A CI espera a prontidão em laço antes do
+smoke.
+
+| Serviço | Porta no host | Observação |
 |---|---|---|
-| `DB_URL` | sim (opcional no perfil `local`) | URL JDBC do PostgreSQL |
-| `DB_USERNAME` | sim | Usuário do banco |
-| `DB_PASSWORD` | sim | Senha do banco |
-| `DB_POOL_MAX_SIZE` | não (10) | Tamanho máximo do pool Hikari |
-| `DB_POOL_MIN_IDLE` | não (2) | Conexões ociosas mínimas |
-| `SERVER_PORT` | não (8080) | Porta HTTP |
-| `EVENTS_REPUBLISH_ON_RESTART` | não (true) | Reenvia publicações de eventos não concluídas ao subir |
+| `app` | `8080` (`APP_PORT`) | publicada só em `127.0.0.1` (API sem autenticação); aguarda o PostgreSQL ficar saudável |
+| `postgres` | `5432` (`POSTGRES_PORT`) | publicada só em `127.0.0.1` |
 
-Perfis:
+Os dados ficam no volume `postgres-data`. Para apagar tudo:
+`docker compose down --volumes`.
 
-- padrão: logs estruturados (ECS/JSON) e saúde sem detalhes;
-- `local`: logs em texto, saúde com detalhes e `DB_URL` apontando para
-  `localhost:5432`;
-- `test`: conexão fornecida pelo Testcontainers.
-
-Toda a aplicação opera em UTC: a JVM (`-Duser.timezone=UTC`), a sessão do banco
-(`SET TIME ZONE 'UTC'` em cada conexão) e a serialização JSON.
-
-## Como executar localmente
+### Localmente, com o banco do Compose
 
 ```bash
 cp .env.example .env          # edite a senha
@@ -247,104 +290,39 @@ mvn spring-boot:run -Dspring-boot.run.profiles=local
 Se a porta 5432 já estiver ocupada na sua máquina, mude `POSTGRES_PORT` no
 `.env` e exporte `DB_URL=jdbc:postgresql://localhost:<porta>/revolving_credit`.
 
-Saúde da aplicação: <http://localhost:8080/actuator/health>. Swagger UI:
+Saúde: <http://localhost:8080/actuator/health>. Swagger UI:
 <http://localhost:8080/docs>.
 
-## Como executar os testes
+### Configuração
 
-```bash
-mvn test                          # testes unitários e de modularidade
-mvn surefire:test -Dgroups=modularity   # só ModularityTests (após test-compile)
-mvn verify                        # tudo, incluindo integração com Testcontainers
-```
+A aplicação lê a conexão do ambiente e **não sobe** sem ela:
 
-Testes unitários (Surefire, sem Spring e sem banco):
-
-- domínio dos sete módulos: objetos de valor, invariantes dos agregados,
-  registro dos eventos, disponível, reserva, faturamento do ciclo e pagamento
-  (com propriedades sobre sequências aleatórias de reservas, faturamentos e
-  pagamentos), fatura a pagar e notificação;
-- `MoneyTest`: escala 2, `HALF_EVEN`, igualdade, moeda ISO 4217, entrada
-  estrita (`Money.ofExact`: no máximo 2 casas, módulo menor que 10^17) e
-  propriedades da aritmética (elemento neutro, comutatividade, associatividade,
-  inversa);
-- casos de uso com fakes escritos à mão para repositório, relógio e publicador;
-- `ModularityTests` (tag `modularity`): `ApplicationModules.verify()`, os sete
-  módulos de domínio e o `shared` reconhecidos, grafo de dependências fixado,
-  API de cada módulo restrita ao que é publicado, regras ArchUnit de camadas,
-  de quem conhece cada módulo, do pacote raiz e da forma do `shared`.
-
-Testes de integração (Failsafe, PostgreSQL 18.7 via Testcontainers):
-
-- `DatabaseBootstrapIT`: migrations V1 a V12, toda tabela com dono declarado,
-  nenhuma FK entre módulos, sessão em UTC e prontidão `UP`;
-- `CustomerPersistenceIT`: criação e consulta, unicidade de e-mail e documento,
-  rejeição de dado inválido e constraints do banco;
-- `CustomerEventPublicationIT`: registro da publicação na mesma transação,
-  rollback em cada tipo de falha, falha do consumidor e reenvio;
-- `CustomerEventRecoveryIT`: publicação pendente entregue depois de reiniciar a
-  aplicação;
-- `CreditLineEventFlowIT`: cadastro → linha `PENDING` por evento, reentrega
-  idempotente, aprovação → `CreditLimitApproved` no registro, rollback, falha do
-  consumidor com reenvio e aprovações simultâneas;
-- `JdbcCreditLineRepositoryIT`: `NUMERIC(19,2)`, unicidade por cliente,
-  concorrência otimista e CHECKs;
-- `CreditLineModuleIT`: `@ApplicationModuleTest` do `creditline` sozinho, com
-  `Scenario`;
-- `AccountModuleIT`: `@ApplicationModuleTest` do `account` sozinho: abertura
-  idempotente por evento, reserva e faturamento pelas portas públicas,
-  exigência de transação;
-- `PurchaseAuthorizationIT`: jornada real até a compra, recusas sem efeito
-  colateral, reserva e compra na mesma transação;
-- `PurchaseConcurrencyIT`: threads reais disputando o mesmo limite;
-- `InvoiceClosingIT`: soma das compras do ciclo, fatura vazia, fechamento
-  repetido, cortes inválidos sem efeito, `InvoiceClosed` no registro com
-  rollback, falha do consumidor e reenvio;
-- `InvoiceClosingConcurrencyIT`: fechamentos simultâneos do mesmo ciclo,
-  compras disputando o lock com fechamentos e compra que espera o fechamento
-  indo para o ciclo seguinte;
-- `PaymentModuleIT`: `@ApplicationModuleTest` do `payment` sozinho: fatura a
-  pagar por evento, reentrega idempotente, evento inválido grava a recusa e
-  conclui a publicação;
-- `PaymentFlowIT`: jornada inteira, do cadastro à fatura a pagar;
-- `PaymentIT`: parcial seguido de total libera o limite pelo valor pago, mesma
-  chave não baixa duas vezes, conflito de chave, acima do saldo, fatura
-  quitada, inexistente, mais de 2 casas, pagamento e evento na mesma transação;
-- `PaymentConcurrencyIT`: mesma chave em pedidos simultâneos, pagamentos
-  simultâneos da mesma fatura, pagamentos durante o fechamento de novo ciclo;
-- `NotificationModuleIT` e `NotificationFlowIT`: o `notification` sozinho e na
-  jornada real, uma notificação por fato, reentrega sem duplicar;
-- `ApiJourneyIT`: a jornada inteira só por HTTP, numa porta real;
-- `ApiErrorsIT`: cada status de erro (400, 404, 409, 422, 500) em
-  `ProblemDetail`, sem efeito e sem pilha, SQL ou nome de classe no corpo;
-- `OpenApiIT`: rotas no contrato, `Idempotency-Key` obrigatório e Swagger UI
-  em `/docs`.
-
-O `mvn verify` aplica o gate de cobertura de 100% de linhas e branches (JaCoCo,
-unitários e integração somados); o relatório fica em `target/site/jacoco/`.
-O Docker precisa estar rodando para o `mvn verify`.
-
-Para validar o registro de eventos manualmente, veja
-[docs/modules/event-publication-registry.md](docs/modules/event-publication-registry.md#como-validar).
-
-## Como subir com Docker Compose
-
-```bash
-cp .env.example .env   # troque POSTGRES_PASSWORD
-docker compose up -d --build
-curl http://localhost:8080/actuator/health/readiness
-bash scripts/smoke-journey.sh   # jornada completa por HTTP
-```
-
-| Serviço | Porta no host | Observação |
+| Variável | Obrigatória | Descrição |
 |---|---|---|
-| `app` | `8080` (`APP_PORT`) | publicada só em `127.0.0.1` (API sem autenticação); aguarda o PostgreSQL ficar saudável |
-| `postgres` | `5432` (`POSTGRES_PORT`) | publicada só em `127.0.0.1` |
+| `DB_URL` | sim (opcional no perfil `local`) | URL JDBC do PostgreSQL |
+| `DB_USERNAME` | sim | Usuário do banco |
+| `DB_PASSWORD` | sim | Senha do banco |
+| `DB_POOL_MAX_SIZE` | não (10) | Tamanho máximo do pool Hikari |
+| `DB_POOL_MIN_IDLE` | não (2) | Conexões ociosas mínimas |
+| `SERVER_PORT` | não (8080) | Porta HTTP |
+| `EVENTS_REPUBLISH_ON_RESTART` | não (true) | Reenvia publicações de eventos não concluídas ao subir |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | não (ausente) | Coletor OTLP para os traces; sem ela nenhum trace sai do processo |
+| `TRACING_SAMPLING_PROBABILITY` | não (1.0) | Fração de traces amostrados; 100% é o padrão local |
 
-Os dados ficam no volume `postgres-data`. Para apagar tudo:
-`docker compose down --volumes`.
+Perfis:
 
-## Como executar o build
+- padrão: logs estruturados (ECS/JSON) e saúde sem detalhes;
+- `local`: logs em texto, saúde com detalhes e `DB_URL` apontando para
+  `localhost:5432`;
+- `test`: conexão fornecida pelo Testcontainers.
+
+Toda a aplicação opera em UTC: a JVM (`-Duser.timezone=UTC`), a sessão do banco
+(`SET TIME ZONE 'UTC'` em cada conexão) e a serialização JSON.
+
+Saúde, métricas, traces e logs estão em
+[docs/observability.md](docs/observability.md).
+
+### Build e imagem
 
 ```bash
 mvn verify            # compila, testa, aplica o gate de cobertura e empacota
@@ -354,23 +332,104 @@ docker build -t revolving-credit-modulith .
 A imagem é multi-stage: compila com `maven:3.10.2-eclipse-temurin-25-noble` e
 roda em `eclipse-temurin:25.0.5.1_2-jre-noble` com usuário não-root.
 
-## Integração contínua
+## Decisões de arquitetura (ADRs)
 
-O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda a cada
-push e pull request para `main`:
+| ADR | Decisão |
+|---|---|
+| [ADR-000](docs/adr/ADR-000-stack.md) | Stack: Java 25, Spring Boot 4.2, Spring Modulith 2.2, PostgreSQL, Flyway, Testcontainers; o motivo de cada dependência |
+| [ADR-001](docs/adr/ADR-001-monolito-modular.md) | Monólito modular em vez de microsserviços, com limitações conhecidas |
+| [ADR-002](docs/adr/ADR-002-eventos-com-registro-transacional.md) | Eventos de domínio gravados na transação pelo registro do Spring Modulith; listeners idempotentes |
+| [ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md) | Um PostgreSQL, cada tabela com um módulo dono, sem FK entre módulos |
+| [ADR-004](docs/adr/ADR-004-money-objeto-de-valor.md) | Dinheiro sempre como `Money` com `BigDecimal`, escala 2 e moeda ISO 4217 |
+| [ADR-005](docs/adr/ADR-005-billing-como-primeiro-candidato-a-servico.md) | `billing` como primeiro candidato a serviço: o que mudaria e quais sinais justificariam extrair |
 
-1. **Build e testes**: checkout, Java 25 com cache Maven, compilação, testes
-   unitários, testes de modularidade e
-   `mvn --batch-mode --no-transfer-progress verify` (integração com
-   Testcontainers e gate de cobertura).
-2. **Smoke**: sobe o `docker-compose.yml` de verdade, espera a prontidão,
-   confere o histórico do Flyway, percorre a jornada por HTTP com
-   [`scripts/smoke-journey.sh`](scripts/smoke-journey.sh) (inclusive a
-   repetição idempotente do pagamento e o Swagger UI) e confere que a porta da
-   aplicação está só em `127.0.0.1`.
+## Testes
 
-Acompanhe as execuções em
-<https://github.com/eriksonwilliam/revolving-credit-modulith/actions>.
+Medição de 2026-12-12, com `mvn clean verify` no commit final da fase 6:
+
+| Suíte | Testes | Falhas |
+|---|---|---|
+| Unitários e de arquitetura (Surefire) | 343 | 0 |
+| Integração com PostgreSQL 18.7 via Testcontainers (Failsafe) | 181 | 0 |
+| Total | 524 | 0 |
+
+O gate exige **100% de linhas e de branches** (JaCoCo, unitários e integração
+somados), e o build falha abaixo disso. Na medição: 1403 linhas e
+257 branches, todos cobertos, excluído só o entrypoint
+`RevolvingCreditApplication`.
+
+```bash
+mvn test       # unitários, modularidade e documentação
+mvn verify     # tudo, com Docker rodando para o Testcontainers, e o gate de cobertura
+```
+
+O que os testes verificam, além do comportamento de cada caso de uso:
+
+- **Modularidade.** `ModularityTests` cobre `ApplicationModules.verify()`, o
+  grafo de dependências fixado, a API pública de cada módulo e as regras
+  ArchUnit de camadas.
+- **Banco.** `DatabaseBootstrapIT` verifica migrations do zero, toda tabela com
+  dono e nenhuma FK entre módulos.
+- **Propriedades.** Aritmética de `Money`; sequências aleatórias de reservas,
+  faturamentos e pagamentos mantendo os invariantes da conta.
+- **Eventos.** Publicação na mesma transação, rollback, falha do consumidor,
+  reenvio, reentrega idempotente e recuperação depois de reiniciar a aplicação.
+- **Concorrência real.** Compras disputando o mesmo limite, fechamentos
+  simultâneos do mesmo ciclo, mesma chave de pagamento em paralelo.
+- **API.** Jornada só por HTTP, e cada status de erro em `ProblemDetail` sem
+  pilha, SQL ou nome de classe.
+- **Observabilidade.** Trace atravessando módulos e listeners, e métricas por
+  resultado. Uma varredura prova que spans, métricas e logs não carregam dado
+  pessoal nem valor monetário.
+- **Documentação.** Diagramas de módulos e C4 conferidos contra o código;
+  links internos e âncoras de todos os `.md`, a tabela de ADRs e o catálogo de
+  eventos conferidos por `ReadmeDocumentationTests`.
+
+A CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda o
+`mvn verify` a cada push e pull request para `main`. Depois, sobe o
+`docker-compose.yml` de verdade e executa um smoke com quatro verificações:
+
+- o histórico do Flyway;
+- a jornada por HTTP;
+- o actuator restrito a health e metrics;
+- a porta publicada só em `127.0.0.1`.
+
+## Limitações
+
+O que a v1.0 **não** faz, sem maquiagem:
+
+- **Domínio fictício.** Inspirado no problema real, mas as regras e a
+  modelagem são genéricas; não representa nenhum produto nem empregador.
+- **Sem juros, encargos nem vencimento.** A fatura é só a soma das compras do
+  ciclo: não há juros de rotativo, multa, tarifa, pagamento mínimo, vencimento
+  nem calendário de fechamento. O ciclo é identificado por (cliente, corte),
+  com o corte informado por quem chama
+  ([billing](docs/modules/billing.md)).
+- **Política de crédito fora do escopo.** O limite aprovado é o valor
+  **informado por quem chama**; não há regra, faixa ou valor padrão que decida
+  quanto conceder
+  ([ADR-001](docs/adr/ADR-001-monolito-modular.md#limitações-conhecidas)).
+- **API sem autenticação e só em `127.0.0.1`.** Qualquer chamador que alcance a
+  porta opera qualquer conta, e o mesmo vale para o actuator. O compose publica
+  a aplicação, inclusive o Swagger UI, só na interface local
+  ([docs/api.md](docs/api.md)).
+- **Notificação sem envio real.** O `notification` grava um registro auditável
+  por fato, sem e-mail, SMS ou push e sem dado pessoal
+  ([notification](docs/modules/notification.md)).
+- **Pagamento sem saldo credor.** Pagamento acima do saldo da fatura é recusado;
+  não há alocação entre faturas ([payment](docs/modules/payment.md)).
+- **Sem coletor de traces.** Os traces só saem do processo com um endpoint OTLP
+  configurado; o compose não sobe coletor nem visualizador
+  ([docs/observability.md](docs/observability.md)).
+
+**Pendências com destino na issue #12**, antes de qualquer exposição fora da
+máquina local:
+
+- autenticação e autorização por dono da conta;
+- nova tentativa automática para falha transitória de consumidor de evento.
+  Hoje a publicação fica `FAILED` até reinício ou reenvio manual;
+- chave de idempotência na compra;
+- CodeQL e Dependabot na CI.
 
 ## Licença
 

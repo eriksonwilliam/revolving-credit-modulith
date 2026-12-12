@@ -26,7 +26,7 @@ import org.springframework.modulith.core.DependencyType;
  */
 class C4DocumentationTests {
 
-    private static final Path C4 = Path.of("docs", "architecture", "c4.md");
+    static final Path C4 = Path.of("docs", "architecture", "c4.md");
     private static final Path COMPOSE = Path.of("docker-compose.yml");
     private static final String SHARED = "shared";
 
@@ -43,9 +43,14 @@ class C4DocumentationTests {
     private final ApplicationModules modules = ApplicationModules.of(RevolvingCreditApplication.class);
 
     private static List<String> mermaidBlocks() throws IOException {
+        return mermaidBlocks(C4);
+    }
+
+    /** Conteúdo de cada bloco {@code ```mermaid} do arquivo, na ordem. */
+    static List<String> mermaidBlocks(Path markdown) throws IOException {
         var blocks = new ArrayList<String>();
         var current = (StringBuilder) null;
-        for (var line : Files.readAllLines(C4, StandardCharsets.UTF_8)) {
+        for (var line : Files.readAllLines(markdown, StandardCharsets.UTF_8)) {
             if (current == null && line.strip().equals("```mermaid")) {
                 current = new StringBuilder();
             } else if (current != null && line.strip().equals("```")) {
@@ -58,7 +63,7 @@ class C4DocumentationTests {
         return blocks;
     }
 
-    private static String containerDiagram() throws IOException {
+    static String containerDiagram() throws IOException {
         return mermaidBlocks().get(1);
     }
 

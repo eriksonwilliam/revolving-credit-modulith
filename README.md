@@ -50,7 +50,7 @@ due dates, credit policy and authentication are out of scope for v1.0; see
 | 3 | `billing` (fechamento da fatura do ciclo, reserva vira saldo devedor, evento `InvoiceClosed`) e consumidor mínimo no `payment` (fatura a pagar, idempotente) | concluída |
 | 4 | `payment` (pagamento total e parcial com chave de idempotência, libera limite, evento `PaymentApplied`), `notification` (registro auditável por evento) e API REST mínima com OpenAPI em `/docs` e erros `ProblemDetail` | concluída |
 | 5 | observabilidade: health e metrics no actuator, traces Micrometer/OpenTelemetry na jornada, métricas de negócio, logs sem dado pessoal; diagramas de módulos do Documenter e C4 de contexto e contêineres | concluída |
-| 6 | README completo, ADR-005 (extração futura do `billing`) e preparação da v1.0 | em revisão |
+| 6 | README completo, ADR-005 (extração futura do `billing`) e preparação da v1.0 | concluída |
 
 ## O problema
 

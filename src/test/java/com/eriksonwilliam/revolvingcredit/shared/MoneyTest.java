@@ -103,6 +103,90 @@ class MoneyTest {
                 .hasMessageContaining("ZZZ não existe");
     }
 
+    private static Money brl(String valor) {
+        return Money.of(new BigDecimal(valor), "BRL");
+    }
+
+    private static final String[] AMOSTRAS = {"0", "0.01", "1", "10.50", "999.99", "-3.25", "1234567.89"};
+
+    @Test
+    void zeroEhElementoNeutro() {
+        var zero = Money.zero(BRL);
+
+        assertThat(zero.amount()).isEqualTo(new BigDecimal("0.00"));
+        for (var valor : AMOSTRAS) {
+            assertThat(brl(valor).plus(zero)).isEqualTo(brl(valor));
+            assertThat(brl(valor).minus(zero)).isEqualTo(brl(valor));
+        }
+    }
+
+    @Test
+    void somaEhComutativaEAssociativa() {
+        for (var a : AMOSTRAS) {
+            for (var b : AMOSTRAS) {
+                assertThat(brl(a).plus(brl(b))).isEqualTo(brl(b).plus(brl(a)));
+                for (var c : AMOSTRAS) {
+                    assertThat(brl(a).plus(brl(b)).plus(brl(c))).isEqualTo(brl(a).plus(brl(b).plus(brl(c))));
+                }
+            }
+        }
+    }
+
+    @Test
+    void subtracaoDesfazASoma() {
+        for (var a : AMOSTRAS) {
+            for (var b : AMOSTRAS) {
+                assertThat(brl(a).plus(brl(b)).minus(brl(b))).isEqualTo(brl(a));
+                assertThat(brl(a).minus(brl(a))).isEqualTo(Money.zero(BRL));
+            }
+        }
+    }
+
+    @Test
+    void comparacaoPelaQuantia() {
+        assertThat(brl("10.01").isGreaterThan(brl("10"))).isTrue();
+        assertThat(brl("10").isGreaterThan(brl("10.00"))).isFalse();
+        assertThat(brl("9.99").isGreaterThan(brl("10"))).isFalse();
+        for (var a : AMOSTRAS) {
+            for (var b : AMOSTRAS) {
+                assertThat(brl(a).isGreaterThan(brl(b)) && brl(b).isGreaterThan(brl(a)))
+                        .as("antissimetria entre %s e %s", a, b)
+                        .isFalse();
+            }
+        }
+    }
+
+    @Test
+    void sinal() {
+        assertThat(brl("-0.01").isNegative()).isTrue();
+        assertThat(brl("0").isNegative()).isFalse();
+        assertThat(brl("0.01").isNegative()).isFalse();
+        assertThat(brl("10").minus(brl("10.01")).isNegative()).isTrue();
+    }
+
+    @Test
+    void operacoesEntreMoedasDiferentesSaoRejeitadas() {
+        var usd = Money.of(BigDecimal.ONE, "USD");
+
+        assertThatThrownBy(() -> brl("1").plus(usd))
+                .isInstanceOf(CurrencyMismatchException.class)
+                .hasMessage("Moedas diferentes: esperada BRL, recebida USD");
+        assertThatThrownBy(() -> brl("1").minus(usd)).isInstanceOf(CurrencyMismatchException.class);
+        assertThatThrownBy(() -> brl("1").isGreaterThan(usd)).isInstanceOfSatisfying(
+                CurrencyMismatchException.class, erro -> {
+                    assertThat(erro.expected()).isEqualTo(BRL);
+                    assertThat(erro.actual()).isEqualTo(Currency.getInstance("USD"));
+                });
+    }
+
+    @Test
+    void operacaoComValorAusenteEhRejeitada() {
+        assertThatThrownBy(() -> brl("1").plus(null))
+                .isInstanceOf(InvalidMoneyException.class)
+                .hasMessageContaining("valor da operação obrigatório");
+        assertThatThrownBy(() -> Money.zero(null)).isInstanceOf(InvalidMoneyException.class);
+    }
+
     @Test
     void textoMostraQuantiaEMoeda() {
         assertThat(Money.of(new BigDecimal("1500"), "BRL")).hasToString("1500.00 BRL");

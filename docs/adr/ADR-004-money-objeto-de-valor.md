@@ -2,7 +2,7 @@
 
 - **Status:** aceito
 - **Data:** 2026-12-11
-- **Fase:** 2 (`account` + `purchase`); a decisão nasceu na fase 1, na seção 5 do
+- **Fase:** 2 (`account` + `purchase`); entrada estrita acrescentada na fase 4; a decisão nasceu na fase 1, na seção 5 do
   [ADR-001](ADR-001-monolito-modular.md), e foi trazida para cá com a aritmética
   que a fase 2 exigiu.
 - **Relacionado:** [ADR-001](ADR-001-monolito-modular.md),
@@ -51,6 +51,21 @@ conversão de câmbio, e o tipo não tenta adivinhar uma. Operando ausente lanç
 Propriedades verificadas em `MoneyTest` sobre um conjunto de amostras:
 `zero` é elemento neutro, a soma é comutativa e associativa, `minus` desfaz
 `plus`, a comparação é antissimétrica e a normalização é idempotente.
+
+### Entrada estrita: `Money.ofExact` (fase 4)
+
+Valor vindo de fora (comando, requisição HTTP) é criado com `Money.ofExact`,
+que **recusa** em vez de arredondar:
+
+- mais de 2 casas decimais significativas (`10.005`): `InvalidMoneyException`;
+  `10.500` é aceito, porque é o mesmo valor que `10.50`;
+- módulo maior ou igual a `Money.INPUT_LIMIT` = 10^17: `InvalidMoneyException`.
+  O teto vem das colunas `NUMERIC(19,2)`, que guardam 17 dígitos inteiros;
+  sem ele, o estouro apareceria como erro do banco.
+
+`Money.of` com `HALF_EVEN` continua para valores calculados internamente.
+Usam `ofExact`: aprovação de limite, compra e pagamento. Na borda HTTP o erro
+vira 400 `ProblemDetail`, sem efeito.
 
 ### Persistência
 

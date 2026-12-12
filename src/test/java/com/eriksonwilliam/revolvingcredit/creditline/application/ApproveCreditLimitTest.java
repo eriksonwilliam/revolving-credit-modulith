@@ -44,7 +44,7 @@ class ApproveCreditLimitTest {
 
     @Test
     void aprovaComOValorDeQuemChamaEPublicaOEvento() {
-        var id = approveCreditLimit.execute(comando("2500.505"));
+        var id = approveCreditLimit.execute(comando("2500.500"));
 
         var esperado = Money.of(new BigDecimal("2500.50"), "BRL");
         assertThat(id).isEqualTo(LINHA.value());
@@ -95,6 +95,12 @@ class ApproveCreditLimitTest {
         assertThatThrownBy(() -> approveCreditLimit.execute(
                 new ApproveCreditLimitCommand(CLIENTE, BigDecimal.TEN, "XYZ")))
                 .isInstanceOf(InvalidMoneyException.class);
+        assertThatThrownBy(() -> approveCreditLimit.execute(comando("1500.001")))
+                .isInstanceOf(InvalidMoneyException.class)
+                .hasMessageContaining("casas decimais");
+        assertThatThrownBy(() -> approveCreditLimit.execute(comando("100000000000000000")))
+                .isInstanceOf(InvalidMoneyException.class)
+                .hasMessageContaining("limite de entrada");
         assertThat(publicados).isEmpty();
     }
 

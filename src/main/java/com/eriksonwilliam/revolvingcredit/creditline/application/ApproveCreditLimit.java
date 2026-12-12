@@ -31,7 +31,7 @@ public class ApproveCreditLimit {
     /** @return identificador da linha aprovada */
     @Transactional
     public UUID execute(ApproveCreditLimitCommand command) {
-        var limit = Money.of(command.amount(), command.currency());
+        var limit = Money.ofExact(command.amount(), command.currency());
         var creditLine = repository.findByCustomerId(command.customerId())
                 .orElseThrow(() -> new CreditLineNotFoundException(command.customerId()));
 

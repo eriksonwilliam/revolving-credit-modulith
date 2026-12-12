@@ -45,6 +45,34 @@ public record Money(BigDecimal amount, Currency currency) {
         return new Money(amount, currencyOf(currencyCode));
     }
 
+    /**
+     * Teto exclusivo do módulo de uma quantia de entrada: as colunas
+     * {@code NUMERIC(19,2)} guardam no máximo 17 dígitos inteiros.
+     */
+    public static final BigDecimal INPUT_LIMIT = BigDecimal.TEN.pow(17);
+
+    /**
+     * Cria a partir de uma quantia vinda de fora (comando, requisição HTTP), sem
+     * arredondar: entrada com mais de 2 casas decimais é recusada, em vez de
+     * virar outro valor em silêncio. {@link #of} com {@code HALF_EVEN} fica para
+     * valores calculados internamente.
+     *
+     * @throws InvalidMoneyException se a quantia faltar, tiver mais de 2 casas decimais, tiver
+     *         módulo maior ou igual a {@link #INPUT_LIMIT} ou o código não for ISO 4217
+     */
+    public static Money ofExact(BigDecimal amount, String currencyCode) {
+        if (amount == null) {
+            throw new InvalidMoneyException("quantia obrigatória");
+        }
+        if (amount.stripTrailingZeros().scale() > SCALE) {
+            throw new InvalidMoneyException("quantia com mais de %d casas decimais".formatted(SCALE));
+        }
+        if (amount.abs().compareTo(INPUT_LIMIT) >= 0) {
+            throw new InvalidMoneyException("quantia fora do limite de entrada");
+        }
+        return of(amount, currencyCode);
+    }
+
     public static Money zero(Currency currency) {
         return new Money(BigDecimal.ZERO, currency);
     }

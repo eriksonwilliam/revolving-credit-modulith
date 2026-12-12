@@ -40,7 +40,7 @@ public class AuthorizePurchase {
      */
     @Transactional
     public UUID execute(AuthorizePurchaseCommand command) {
-        var amount = Money.of(command.amount(), command.currency());
+        var amount = Money.ofExact(command.amount(), command.currency());
         var purchase = Purchase.authorize(ids.next(), command.customerId(), amount, clock.instant());
 
         try {

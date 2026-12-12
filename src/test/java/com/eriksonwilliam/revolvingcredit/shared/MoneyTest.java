@@ -187,6 +187,39 @@ class MoneyTest {
         assertThatThrownBy(() -> Money.zero(null)).isInstanceOf(InvalidMoneyException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"10", "10.5", "10.50", "10.500", "0.01", "-0.01", "0", "99999999999999999.99",
+        "-99999999999999999.99", "1E+2"})
+    void ofExactAceitaAteDuasCasasDentroDoTetoSemArredondar(String entrada) {
+        var exato = Money.ofExact(new BigDecimal(entrada), "BRL");
+
+        assertThat(exato).isEqualTo(Money.of(new BigDecimal(entrada), "BRL"));
+        assertThat(exato.amount().compareTo(new BigDecimal(entrada))).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.001", "10.005", "-0.125", "1E-3"})
+    void ofExactRecusaMaisDeDuasCasasEmVezDeArredondar(String entrada) {
+        assertThatThrownBy(() -> Money.ofExact(new BigDecimal(entrada), "BRL"))
+                .isInstanceOf(InvalidMoneyException.class)
+                .hasMessageContaining("mais de 2 casas decimais");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"100000000000000000", "-100000000000000000", "100000000000000000.00", "1E+400"})
+    void ofExactRecusaModuloNoTetoOuAcima(String entrada) {
+        assertThatThrownBy(() -> Money.ofExact(new BigDecimal(entrada), "BRL"))
+                .isInstanceOf(InvalidMoneyException.class)
+                .hasMessageContaining("limite de entrada");
+        assertThat(Money.INPUT_LIMIT).isEqualTo(new BigDecimal("100000000000000000"));
+    }
+
+    @Test
+    void ofExactExigeQuantiaEMoedaIso() {
+        assertThatThrownBy(() -> Money.ofExact(null, "BRL")).hasMessageContaining("quantia obrigatória");
+        assertThatThrownBy(() -> Money.ofExact(BigDecimal.ONE, "ZZZ")).isInstanceOf(InvalidMoneyException.class);
+    }
+
     @Test
     void textoMostraQuantiaEMoeda() {
         assertThat(Money.of(new BigDecimal("1500"), "BRL")).hasToString("1500.00 BRL");

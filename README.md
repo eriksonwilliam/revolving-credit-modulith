@@ -22,7 +22,7 @@ testes.
 Os outros três módulos de domínio continuam só como pacotes reconhecidos pelo
 Spring Modulith, sem nenhuma funcionalidade. Ainda não há API HTTP de negócio:
 os casos de uso são exercitados pelos testes de integração (decisão no
-[ADR-002](docs/adr/ADR-002-persistencia-e-eventos-do-customer.md)).
+[ADR-002](docs/adr/ADR-002-eventos-com-registro-transacional.md)).
 
 > **Limitação explícita: a política de crédito está fora do escopo.** O
 > `creditline` aprova o limite com o valor **informado por quem chama** o caso
@@ -96,7 +96,8 @@ records e exceções dependentes do JDK
 - Não há, hoje, motivo explícito para microserviços (time separado, escala
   independente ou ciclo de deploy distinto). A decisão, com consequências boas
   e ruins, está no [ADR-001](docs/adr/ADR-001-monolito-modular.md); a stack, no
-  [ADR-000](docs/adr/ADR-000-stack.md).
+  [ADR-000](docs/adr/ADR-000-stack.md); o banco único com fronteira de dados
+  por módulo, no [ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md).
 
 ## Tecnologias
 

@@ -1,10 +1,53 @@
-# ADR-002 — Persistência e publicação de eventos no módulo `customer`
+# ADR-002 — Eventos com registro transacional
 
 - **Status:** aceito
 - **Data:** 2026-12-11
-- **Fase:** 1 (módulo `customer`)
-- **Relacionado:** [ADR-000](ADR-000-stack.md), [módulo customer](../modules/customer.md),
+- **Fase:** nasceu na fase 1 (módulo `customer`); a seção "Padrão adotado pelos
+  módulos" foi acrescentada na fase 3 (`billing`).
+- **Nome anterior do arquivo:** `ADR-002-persistencia-e-eventos-do-customer.md`.
+  O arquivo foi renomeado porque a decisão deixou de ser só do `customer`.
+- **Relacionado:** [ADR-000](ADR-000-stack.md), [ADR-003](ADR-003-banco-unico-com-fronteira-por-modulo.md),
+  [módulo customer](../modules/customer.md),
   [Event Publication Registry](../modules/event-publication-registry.md)
+
+## Padrão adotado pelos módulos
+
+Toda comunicação assíncrona entre módulos segue as mesmas cinco regras. Elas
+saíram da decisão original do `customer` (registrada abaixo, como histórico) e
+foram repetidas sem exceção nas fases seguintes.
+
+1. **O evento é publicado na transação do caso de uso** que mudou o estado.
+   O Spring Modulith grava uma linha em `event_publication` por consumidor
+   transacional, na mesma transação. Rollback apaga estado e publicação juntos.
+2. **O consumidor é um `@ApplicationModuleListener`** no pacote
+   `infrastructure` do módulo que reage: assíncrono, depois do commit, na sua
+   própria transação. Falha deixa a publicação `FAILED` para reenvio.
+3. **Todo consumidor é idempotente**, porque a entrega é *pelo menos uma vez*.
+   A idempotência é garantida pelo banco (`INSERT ... ON CONFLICT DO NOTHING`
+   sobre uma chave natural), não por memória da aplicação.
+4. **O evento é um `record` na raiz do módulo publicador**, com `version`,
+   `occurredAt`, identificadores e, quando há dinheiro, `Money`. Não carrega
+   dados pessoais.
+5. **O consumidor só conhece a API raiz do publicador**: nunca a tabela, o
+   domínio ou o repositório dele.
+
+| Fase | Publicador → evento | Consumidor | Chave de idempotência |
+|---|---|---|---|
+| 1 | `customer` → `CustomerRegistered` | `creditline.infrastructure.CustomerRegisteredListener` (abre linha `PENDING`) | `credit_line.customer_id` |
+| 1 | `creditline` → `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta) | `account.customer_id` e `account.credit_line_id` |
+| 3 | `billing` → `InvoiceClosed` | `payment.infrastructure.InvoiceClosedListener` (registra a fatura a pagar) | id da fatura |
+
+Na fase 2 a comunicação `purchase` → `account` é **síncrona**, pela porta
+pública `AccountLimits`, porque a reserva precisa recusar a compra na mesma
+transação; não há evento. Na fase 3 o `billing` usa a porta pública
+`AccountBilling` do `account` da mesma forma, e só o resultado do fechamento
+vira evento.
+
+---
+
+## Histórico: decisão original da fase 1 (`customer`)
+
+O texto abaixo é o ADR como foi aceito na fase 1, sem alteração de conteúdo.
 
 ## Contexto
 

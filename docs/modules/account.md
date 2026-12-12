@@ -3,15 +3,18 @@
 ## Responsabilidade
 
 Conta rotativa do titular: limite total, saldo devedor e limite reservado. Abre
-a conta quando o limite é aprovado e reserva limite para quem pede pela porta
-publicada `AccountLimits`.
+a conta quando o limite é aprovado, reserva limite para quem pede pela porta
+publicada `AccountLimits` e fatura o ciclo pela porta publicada
+`AccountBilling`.
 
 **Disponível = limite total − saldo devedor − reservado, nunca negativo.**
 
-> **Limitação explícita desta fase:** o saldo devedor nasce zerado e **nenhuma
-> operação o altera**. A reserva não vira saldo. Quem transforma reserva em
-> saldo é o `billing`, no fechamento de fatura (fase 3). Também não há
-> liberação nem cancelamento de reserva.
+Desde a fase 3, o faturamento de um ciclo move a soma das reservas do ciclo do
+reservado para o saldo devedor. O disponível não muda.
+
+> **Limitações explícitas:** nenhuma operação **reduz** o saldo devedor
+> (pagamento, baixa e encargos estão fora do escopo). Não há liberação nem
+> cancelamento de reserva.
 
 ## Estrutura de pacotes
 
@@ -22,8 +25,11 @@ account/
 ├── LimitReservation.java                  API: pedido (reservationId, customerId, Money)
 ├── AccountNotFoundException.java          API: cliente sem conta
 ├── InsufficientAvailableLimitException.java API: valor acima do disponível
+├── AccountBilling.java                    API: porta de faturamento do ciclo
+├── BilledCycle.java, BilledReservation.java API: resultado do faturamento
+├── CycleAlreadyBilledException.java       API: corte não posterior ao último faturado
 ├── domain/                                Account, AccountId, Reservation, sem Spring
-├── application/                           OpenAccount, ReserveLimit (implementa AccountLimits), portas
+├── application/                           OpenAccount, ReserveLimit (AccountLimits), BillCycle (AccountBilling), portas
 └── infrastructure/                        JdbcAccountRepository, CreditLimitApprovedListener, configuração
 ```
 
@@ -44,6 +50,10 @@ sequenceDiagram
     L->>L: OpenAccount: conta com limite, saldo 0, reservado 0 (idempotente)
     P->>A: reserve(LimitReservation) dentro da transação da compra
     A->>A: SELECT ... FOR UPDATE na conta; valida disponível; grava conta e reserva
+    participant B as billing
+    participant F as BillCycle (AccountBilling)
+    B->>F: bill(customerId, cycleEnd) dentro da transação do fechamento
+    F->>F: SELECT ... FOR UPDATE na conta; reservas abertas antes do corte; reservado → saldo; marca reservas
 ```
 
 ## Modelo de domínio
@@ -55,17 +65,25 @@ sequenceDiagram
 | `id` | `AccountId` (UUID gerado pela aplicação) |
 | `customerId`, `creditLineId` | identificadores publicados em `CreditLimitApproved` |
 | `totalLimit` | `Money` maior que zero |
-| `outstandingBalance` | `Money` ≥ 0; nasce `0.00` e não muda nesta fase |
+| `outstandingBalance` | `Money` ≥ 0; nasce `0.00` e só cresce no faturamento |
 | `reserved` | `Money` ≥ 0 |
 | moeda | a mesma para os três valores |
 | `available()` | `totalLimit - outstandingBalance - reserved`, nunca negativo |
 | `createdAt` / `updatedAt` | `updatedAt` nunca anterior a `createdAt` e nunca retrocede |
+| `lastBilledCycleEnd` | vazio até o primeiro faturamento; cada corte novo é posterior ao anterior |
 
 `reserve(reservationId, amount, now)` exige valor maior que zero
 (`InvalidAccountDataException`), lança `CurrencyMismatchException` se a moeda
 não for a da conta e `InsufficientAvailableLimitException` se o valor for maior
 que o disponível. O valor exato do disponível passa. Devolve a `Reservation`
 registrada.
+
+`bill(cycleEnd, reservations, now)` recebe as reservas abertas anteriores ao
+corte, soma (sem multiplicação nem percentual), move a soma do reservado para o
+saldo e registra o corte. Lança `CycleAlreadyBilledException` se o corte não
+for posterior ao último faturado, e `InvalidAccountDataException` se uma reserva
+for de outra conta, não for anterior ao corte ou se a soma passar do reservado.
+Lista vazia fatura `0.00` e registra o corte.
 
 ## API publicada: `AccountLimits`
 
@@ -80,6 +98,20 @@ void reserve(LimitReservation reservation);
   chave primária de `account_limit_reservation` impede gravar a mesma reserva
   duas vezes.
 
+## API publicada: `AccountBilling`
+
+```java
+BilledCycle bill(UUID customerId, Instant cycleEnd);
+```
+
+- **Precisa de transação existente** (`Propagation.MANDATORY`), como a reserva:
+  o faturamento só existe junto com a fatura de quem chama.
+- **Corte exclusivo:** entram as reservas abertas com `created_at < cycleEnd`.
+  Cada reserva é faturada uma única vez (`billed_cycle_end` preenchido uma vez).
+- O corte no futuro é recusado por quem chama (o `billing`, com o próprio
+  relógio). O `account` garante só que o corte é posterior ao último faturado.
+- Erros: `AccountNotFoundException`, `CycleAlreadyBilledException`.
+
 ## Concorrência: lock pessimista
 
 A reserva lê a conta com `SELECT ... FOR UPDATE`. Uma segunda reserva da mesma
@@ -91,6 +123,11 @@ atualizado.
 | Duas compras que cabem juntas | as duas passam | a segunda pode falhar só por colisão de versão |
 | Duas compras que não cabem | uma passa, a outra é recusada por limite | idem, ou falha por colisão |
 | Custo | espera pelo lock na mesma conta; contas diferentes não se bloqueiam | nenhuma espera, mas retry no chamador |
+
+O faturamento usa o **mesmo lock**. Enquanto ele é mantido nenhuma reserva nova
+entra na conta, então as reservas lidas são exatamente as marcadas como
+faturadas. Uma reserva que espera o faturamento recebe, ao obter o lock, um
+instante posterior ao corte e cai no ciclo seguinte.
 
 Recusa espúria numa compra que cabia no limite seria um erro visível ao
 titular, então o lock vale a espera. A transação é curta: um `SELECT`, um
@@ -124,11 +161,21 @@ ultrapassado). Com o lock, todas passam.
 Abertura idempotente: `INSERT ... ON CONFLICT DO NOTHING`, sem alvo, cobrindo
 as duas unicidades.
 
+## Persistência — migration V7
+
+`db/migration/account/V7__add_cycle_billing_to_account.sql`:
+
+- `account.last_billed_cycle_end`: último corte faturado (nulo até o primeiro).
+- `account_limit_reservation.billed_cycle_end`: corte em que a reserva foi
+  faturada; CHECK `billed_cycle_end > created_at` (corte exclusivo).
+- Índice parcial `account_limit_reservation_unbilled_idx (account_id, created_at)
+  WHERE billed_cycle_end IS NULL`: serve à leitura e à marcação do faturamento.
+
 ## Testes
 
 | Teste | Tipo | Prova |
 |---|---|---|
-| `AccountTest` | unitário | disponível, valor exato, recusa sem alterar a conta, saldo consome disponível, reservas sucessivas nunca passam do limite, moeda, invariantes de restauração |
-| `AccountUseCasesTest` | unitário | abertura idempotente por linha e por cliente, reserva grava conta e reserva, recusas não gravam nada |
-| `AccountModuleIT` | módulo | `@ApplicationModuleTest` standalone: `CreditLimitApproved` abre conta, reentrega não abre segunda, reserva pela porta pública, `MANDATORY` fora de transação |
+| `AccountTest` | unitário | disponível, valor exato, recusa sem alterar a conta, saldo consome disponível, reservas sucessivas nunca passam do limite, moeda, invariantes de restauração; faturamento move reservado para saldo sem mudar o disponível, corte exclusivo, corte repetido ou anterior recusado, propriedade com 200 sequências aleatórias de reservas e faturamentos (saldo + reservado = soma das reservas) |
+| `AccountUseCasesTest` | unitário | abertura idempotente por linha e por cliente, reserva grava conta e reserva, recusas não gravam nada, faturamento marca cada reserva uma vez |
+| `AccountModuleIT` | módulo | `@ApplicationModuleTest` standalone: `CreditLimitApproved` abre conta, reentrega não abre segunda, reserva e faturamento pelas portas públicas, `MANDATORY` fora de transação, reserva posterior ao corte fica para o ciclo seguinte |
 | `PurchaseAuthorizationIT`, `PurchaseConcurrencyIT` | integração | ver [módulo purchase](purchase.md) |

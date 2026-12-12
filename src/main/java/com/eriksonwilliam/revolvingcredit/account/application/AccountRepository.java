@@ -1,7 +1,10 @@
 package com.eriksonwilliam.revolvingcredit.account.application;
 
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
+import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
 import com.eriksonwilliam.revolvingcredit.account.domain.Reservation;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,7 +20,7 @@ public interface AccountRepository {
 
     /**
      * Lê a conta do cliente e a mantém bloqueada até o fim da transação corrente,
-     * para que reservas concorrentes da mesma conta sejam serializadas.
+     * para que reservas e faturamentos concorrentes da mesma conta sejam serializados.
      */
     Optional<Account> lockByCustomerId(UUID customerId);
 
@@ -25,4 +28,13 @@ public interface AccountRepository {
     void update(Account account);
 
     void addReservation(Reservation reservation);
+
+    /** Reservas da conta ainda não faturadas e criadas antes do corte, em ordem de criação. */
+    List<Reservation> unbilledReservationsBefore(AccountId accountId, Instant cycleEnd);
+
+    /**
+     * Marca como faturadas no corte as reservas que {@link #unbilledReservationsBefore}
+     * devolve. Só é exato com a conta bloqueada por {@link #lockByCustomerId}.
+     */
+    void markBilled(AccountId accountId, Instant cycleEnd);
 }

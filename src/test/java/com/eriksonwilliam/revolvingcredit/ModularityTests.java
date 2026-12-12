@@ -5,10 +5,15 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.eriksonwilliam.revolvingcredit.account.AccountBilling;
 import com.eriksonwilliam.revolvingcredit.account.AccountLimits;
 import com.eriksonwilliam.revolvingcredit.account.AccountNotFoundException;
+import com.eriksonwilliam.revolvingcredit.account.BilledCycle;
+import com.eriksonwilliam.revolvingcredit.account.BilledReservation;
+import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
 import com.eriksonwilliam.revolvingcredit.account.LimitReservation;
+import com.eriksonwilliam.revolvingcredit.account.application.BillCycle;
 import com.eriksonwilliam.revolvingcredit.account.application.ReserveLimit;
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
@@ -103,7 +108,7 @@ class ModularityTests {
     }
 
     @Test
-    void accountPublicaSoAPortaDeReservaComoApi() {
+    void accountPublicaSoAsPortasDeReservaEFaturamentoComoApi() {
         var account = modules.getModuleByName("account").orElseThrow();
 
         assertThat(account.isExposed(AccountLimits.class)).isTrue();
@@ -112,6 +117,11 @@ class ModularityTests {
         assertThat(account.isExposed(AccountNotFoundException.class)).isTrue();
         assertThat(account.isExposed(Account.class)).isFalse();
         assertThat(account.isExposed(ReserveLimit.class)).isFalse();
+        assertThat(account.isExposed(AccountBilling.class)).isTrue();
+        assertThat(account.isExposed(BilledCycle.class)).isTrue();
+        assertThat(account.isExposed(BilledReservation.class)).isTrue();
+        assertThat(account.isExposed(CycleAlreadyBilledException.class)).isTrue();
+        assertThat(account.isExposed(BillCycle.class)).isFalse();
     }
 
     @Test

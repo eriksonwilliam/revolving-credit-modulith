@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.eriksonwilliam.revolvingcredit.account.AccountNotFoundException;
+import com.eriksonwilliam.revolvingcredit.account.BilledCycle;
+import com.eriksonwilliam.revolvingcredit.account.BilledReservation;
+import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
 import com.eriksonwilliam.revolvingcredit.account.LimitReservation;
 import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
@@ -13,6 +16,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -30,6 +36,7 @@ class AccountUseCasesTest {
     private final OpenAccount openAccount = new OpenAccount(
             repository, () -> new AccountId(new UUID(0, sequencia.incrementAndGet())), relogio);
     private final ReserveLimit reserveLimit = new ReserveLimit(repository, relogio);
+    private final BillCycle billCycle = new BillCycle(repository, relogio);
 
     private static Money brl(String valor) {
         return Money.of(new BigDecimal(valor), "BRL");
@@ -96,5 +103,74 @@ class AccountUseCasesTest {
         assertThatThrownBy(() -> new LimitReservation(null, CLIENTE, brl("1"))).hasMessage("reservationId");
         assertThatThrownBy(() -> new LimitReservation(UUID.randomUUID(), null, brl("1"))).hasMessage("customerId");
         assertThatThrownBy(() -> new LimitReservation(UUID.randomUUID(), CLIENTE, null)).hasMessage("amount");
+    }
+
+    @Test
+    void faturamentoDevolveAsReservasDoCicloEMarcaCadaUmaComoFaturada() {
+        openAccount.execute(CLIENTE, LINHA, LIMITE);
+        var primeira = new UUID(0, 11);
+        var segunda = new UUID(0, 12);
+        reserveLimit.reserve(new LimitReservation(primeira, CLIENTE, brl("100")));
+        reserveLimit.reserve(new LimitReservation(segunda, CLIENTE, brl("250.50")));
+        var corte = AGORA.plusSeconds(1);
+
+        var faturado = billCycle.bill(CLIENTE, corte);
+
+        assertThat(faturado).isEqualTo(new BilledCycle(CLIENTE, corte, brl("350.50"), List.of(
+                new BilledReservation(primeira, brl("100"), AGORA),
+                new BilledReservation(segunda, brl("250.50"), AGORA))));
+        var conta = repository.byCustomer.get(CLIENTE);
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("350.50"));
+        assertThat(conta.reserved()).isEqualTo(brl("0"));
+        assertThat(conta.lastBilledCycleEnd()).contains(corte);
+        assertThat(repository.billedCycleEnd).isEqualTo(Map.of(primeira, corte, segunda, corte));
+    }
+
+    @Test
+    void faturamentoSemReservasDevolveCicloVazio() {
+        openAccount.execute(CLIENTE, LINHA, LIMITE);
+
+        var faturado = billCycle.bill(CLIENTE, AGORA);
+
+        assertThat(faturado.total()).isEqualTo(brl("0"));
+        assertThat(faturado.reservations()).isEmpty();
+        assertThat(repository.byCustomer.get(CLIENTE).lastBilledCycleEnd()).contains(AGORA);
+    }
+
+    @Test
+    void faturamentoRepetidoDoMesmoCorteEhRecusadoSemRemarcarReservas() {
+        openAccount.execute(CLIENTE, LINHA, LIMITE);
+        reserveLimit.reserve(new LimitReservation(new UUID(0, 11), CLIENTE, brl("100")));
+        billCycle.bill(CLIENTE, AGORA.plusSeconds(1));
+
+        assertThatThrownBy(() -> billCycle.bill(CLIENTE, AGORA.plusSeconds(1)))
+                .isInstanceOf(CycleAlreadyBilledException.class);
+
+        assertThat(repository.byCustomer.get(CLIENTE).outstandingBalance()).isEqualTo(brl("100"));
+        assertThat(repository.billedCycleEnd).hasSize(1);
+    }
+
+    @Test
+    void faturamentoSemContaEhRecusado() {
+        assertThatThrownBy(() -> billCycle.bill(CLIENTE, AGORA))
+                .isInstanceOf(AccountNotFoundException.class)
+                .hasMessageContaining(CLIENTE.toString());
+    }
+
+    @Test
+    void resultadoDoFaturamentoExigeTodosOsCamposEEhImutavel() {
+        var reservas = new ArrayList<BilledReservation>();
+        var ciclo = new BilledCycle(CLIENTE, AGORA, brl("0"), reservas);
+        reservas.add(new BilledReservation(UUID.randomUUID(), brl("1"), AGORA));
+
+        assertThat(ciclo.reservations()).isEmpty();
+        assertThatThrownBy(() -> new BilledCycle(null, AGORA, brl("0"), List.of())).hasMessage("customerId");
+        assertThatThrownBy(() -> new BilledCycle(CLIENTE, null, brl("0"), List.of())).hasMessage("cycleEnd");
+        assertThatThrownBy(() -> new BilledCycle(CLIENTE, AGORA, null, List.of())).hasMessage("total");
+        assertThatThrownBy(() -> new BilledCycle(CLIENTE, AGORA, brl("0"), null)).hasMessage("reservations");
+        assertThatThrownBy(() -> new BilledReservation(null, brl("1"), AGORA)).hasMessage("reservationId");
+        assertThatThrownBy(() -> new BilledReservation(UUID.randomUUID(), null, AGORA)).hasMessage("amount");
+        assertThatThrownBy(() -> new BilledReservation(UUID.randomUUID(), brl("1"), null))
+                .hasMessage("reservedAt");
     }
 }

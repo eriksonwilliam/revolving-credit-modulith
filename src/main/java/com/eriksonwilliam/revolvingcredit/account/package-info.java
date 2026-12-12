@@ -6,10 +6,12 @@
  * fica negativo. É dono das tabelas {@code account} e
  * {@code account_limit_reservation}; nenhum outro módulo as acessa.
  *
- * <p>API publicada: somente o pacote raiz, com a porta
- * {@link com.eriksonwilliam.revolvingcredit.account.AccountLimits}, o pedido
- * {@link com.eriksonwilliam.revolvingcredit.account.LimitReservation} e as
- * exceções de recusa. Os subpacotes são internos.
+ * <p>API publicada: somente o pacote raiz, com as portas
+ * {@link com.eriksonwilliam.revolvingcredit.account.AccountLimits} (reserva, usada
+ * pelo {@code purchase}) e
+ * {@link com.eriksonwilliam.revolvingcredit.account.AccountBilling} (faturamento
+ * do ciclo, usada pelo {@code billing}), seus pedidos e resultados e as exceções
+ * de recusa. Os subpacotes são internos.
  *
  * <p>A conta nasce do evento público {@code CreditLimitApproved} do
  * {@code creditline}, consumido pelo adapter de entrada em

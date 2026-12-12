@@ -3,11 +3,15 @@ package com.eriksonwilliam.revolvingcredit.account.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
 import com.eriksonwilliam.revolvingcredit.shared.CurrencyMismatchException;
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +32,7 @@ class AccountTest {
     }
 
     private static Account restaurada(Money limite, Money saldo, Money reservado) {
-        return Account.restore(ID, CLIENTE, LINHA, limite, saldo, reservado, ABERTURA, ABERTURA);
+        return Account.restore(ID, CLIENTE, LINHA, limite, saldo, reservado, ABERTURA, ABERTURA, null);
     }
 
     private static InvalidAccountDataException invalido(Runnable acao) {
@@ -188,11 +192,11 @@ class AccountTest {
         assertThat(invalido(() -> restaurada(brl("1000"), brl("600"), brl("400.01"))))
                 .hasMessageContaining("excedem o limite total");
         assertThat(invalido(() -> Account.restore(ID, CLIENTE, LINHA, brl("1"), brl("0"), brl("0"), DEPOIS,
-                ABERTURA)).field()).isEqualTo("updatedAt");
+                ABERTURA, null)).field()).isEqualTo("updatedAt");
         assertThatThrownBy(() -> restaurada(brl("1"), null, brl("0"))).hasMessage("outstandingBalance");
         assertThatThrownBy(() -> restaurada(brl("1"), brl("0"), null)).hasMessage("reserved");
-        assertThatThrownBy(() -> Account.restore(ID, CLIENTE, LINHA, brl("1"), brl("0"), brl("0"), ABERTURA, null))
-                .hasMessage("updatedAt");
+        assertThatThrownBy(() -> Account.restore(ID, CLIENTE, LINHA, brl("1"), brl("0"), brl("0"), ABERTURA, null,
+                null)).hasMessage("updatedAt");
     }
 
     @Test
@@ -216,5 +220,161 @@ class AccountTest {
     @Test
     void identificadorEhObrigatorio() {
         assertThat(invalido(() -> new AccountId(null)).field()).isEqualTo("id");
+    }
+
+    @Test
+    void faturamentoMoveAsReservasDoReservadoParaOSaldoSemMudarODisponivel() {
+        var conta = conta("1000");
+        var corte = DEPOIS.plusSeconds(60);
+        var reservas = List.of(
+                conta.reserve(new UUID(0, 11), brl("100"), DEPOIS),
+                conta.reserve(new UUID(0, 12), brl("250.50"), DEPOIS),
+                conta.reserve(new UUID(0, 13), brl("49.50"), DEPOIS.plusSeconds(59)));
+        var depoisDaCompra = conta.reserve(new UUID(0, 14), brl("30"), corte);
+        var disponivelAntes = conta.available();
+
+        var total = conta.bill(corte, reservas, corte.plusSeconds(1));
+
+        assertThat(total).isEqualTo(brl("400.00"));
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("400.00"));
+        assertThat(conta.reserved()).isEqualTo(depoisDaCompra.amount());
+        assertThat(conta.available()).isEqualTo(disponivelAntes).isEqualTo(brl("570.00"));
+        assertThat(conta.lastBilledCycleEnd()).contains(corte);
+        assertThat(conta.updatedAt()).isEqualTo(corte.plusSeconds(1));
+    }
+
+    @Test
+    void faturamentoSemReservasFaturaZeroERegistraOCorte() {
+        var conta = conta("1000");
+
+        assertThat(conta.bill(DEPOIS, List.of(), DEPOIS)).isEqualTo(brl("0.00"));
+
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("0"));
+        assertThat(conta.reserved()).isEqualTo(brl("0"));
+        assertThat(conta.lastBilledCycleEnd()).contains(DEPOIS);
+    }
+
+    @Test
+    void contaNovaNaoTemCorteFaturado() {
+        assertThat(conta("1000").lastBilledCycleEnd()).isEmpty();
+    }
+
+    @Test
+    void corteIgualOuAnteriorAoUltimoFaturadoEhRecusadoSemAlterarAConta() {
+        var conta = conta("1000");
+        conta.bill(DEPOIS, List.of(conta.reserve(new UUID(0, 11), brl("100"), ABERTURA)), DEPOIS);
+        conta.reserve(new UUID(0, 12), brl("50"), DEPOIS);
+
+        for (var corte : List.of(DEPOIS, DEPOIS.minusSeconds(1))) {
+            assertThatThrownBy(() -> conta.bill(corte, List.of(), DEPOIS.plusSeconds(5)))
+                    .isInstanceOf(CycleAlreadyBilledException.class)
+                    .hasMessageContaining(CLIENTE.toString())
+                    .hasMessageContaining(DEPOIS.toString());
+        }
+
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("100"));
+        assertThat(conta.reserved()).isEqualTo(brl("50"));
+        assertThat(conta.lastBilledCycleEnd()).contains(DEPOIS);
+        assertThat(conta.updatedAt()).isEqualTo(DEPOIS);
+    }
+
+    @Test
+    void corteSeguinteFaturaSoAsReservasNovas() {
+        var conta = conta("1000");
+        conta.bill(DEPOIS, List.of(conta.reserve(new UUID(0, 11), brl("100"), ABERTURA)), DEPOIS);
+        var nova = conta.reserve(new UUID(0, 12), brl("50"), DEPOIS);
+
+        assertThat(conta.bill(DEPOIS.plusSeconds(1), List.of(nova), DEPOIS.plusSeconds(1))).isEqualTo(brl("50"));
+
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("150"));
+        assertThat(conta.reserved()).isEqualTo(brl("0"));
+    }
+
+    @Test
+    void corteEhExclusivo() {
+        var conta = conta("1000");
+        var noCorte = conta.reserve(new UUID(0, 11), brl("100"), DEPOIS);
+
+        assertThat(invalido(() -> conta.bill(DEPOIS, List.of(noCorte), DEPOIS)).getMessage())
+                .contains("não é anterior ao corte");
+        assertThat(conta.reserved()).isEqualTo(brl("100"));
+        assertThat(conta.lastBilledCycleEnd()).isEmpty();
+    }
+
+    @Test
+    void faturamentoRejeitaReservasIncoerentesSemAlterarAConta() {
+        var conta = conta("1000");
+        var propria = conta.reserve(new UUID(0, 11), brl("100"), ABERTURA);
+        var deOutraConta = new Reservation(new UUID(0, 12), new AccountId(new UUID(0, 2)), brl("1"), ABERTURA);
+        var naoReservada = new Reservation(new UUID(0, 13), ID, brl("0.01"), ABERTURA);
+        var emDolar = new Reservation(new UUID(0, 14), ID, Money.of(BigDecimal.ONE, "USD"), ABERTURA);
+
+        assertThat(invalido(() -> conta.bill(DEPOIS, List.of(propria, deOutraConta), DEPOIS)).getMessage())
+                .contains("outra conta");
+        assertThat(invalido(() -> conta.bill(DEPOIS, List.of(propria, naoReservada), DEPOIS)).field())
+                .isEqualTo("reserved");
+        assertThatThrownBy(() -> conta.bill(DEPOIS, List.of(emDolar), DEPOIS))
+                .isInstanceOf(CurrencyMismatchException.class);
+        assertThat(invalido(() -> conta.bill(DEPOIS, List.of(propria), ABERTURA.minusSeconds(1))).field())
+                .isEqualTo("updatedAt");
+
+        assertThat(conta.reserved()).isEqualTo(brl("100"));
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("0"));
+        assertThat(conta.lastBilledCycleEnd()).isEmpty();
+    }
+
+    @Test
+    void faturamentoExigeCorteReservasEInstante() {
+        var conta = conta("1000");
+
+        assertThatThrownBy(() -> conta.bill(null, List.of(), DEPOIS)).hasMessage("cycleEnd");
+        assertThatThrownBy(() -> conta.bill(DEPOIS, null, DEPOIS)).hasMessage("reservations");
+        assertThatThrownBy(() -> conta.bill(DEPOIS, List.of(), null)).hasMessage("now");
+    }
+
+    @Test
+    void restauraOUltimoCorteFaturado() {
+        var conta = Account.restore(ID, CLIENTE, LINHA, brl("1000"), brl("100"), brl("0"), ABERTURA, DEPOIS,
+                DEPOIS);
+
+        assertThat(conta.lastBilledCycleEnd()).contains(DEPOIS);
+        assertThatThrownBy(() -> conta.bill(DEPOIS, List.of(), DEPOIS)).isInstanceOf(CycleAlreadyBilledException.class);
+    }
+
+    /**
+     * Propriedade: em qualquer sequência de reservas e faturamentos, cada reserva
+     * é faturada no máximo uma vez, saldo + reservado é a soma das reservas e o
+     * disponível nunca muda num faturamento.
+     */
+    @Test
+    void reservasEFaturamentosIntercaladosPreservamOsTotais() {
+        var aleatorio = new Random(20260311);
+        for (int rodada = 0; rodada < 200; rodada++) {
+            var conta = conta("1000");
+            var instante = ABERTURA;
+            var abertas = new ArrayList<Reservation>();
+            var somaReservada = brl("0");
+            var somaFaturada = brl("0");
+            for (int passo = 0; passo < 30; passo++) {
+                instante = instante.plusSeconds(1 + aleatorio.nextInt(5));
+                if (aleatorio.nextBoolean()) {
+                    var valor = brl("%d.%02d".formatted(aleatorio.nextInt(80), aleatorio.nextInt(100)));
+                    if (valor.isPositive() && !valor.isGreaterThan(conta.available())) {
+                        abertas.add(conta.reserve(UUID.randomUUID(), valor, instante));
+                        somaReservada = somaReservada.plus(valor);
+                    }
+                } else {
+                    var corte = instante;
+                    var doCiclo = abertas.stream().filter(r -> r.createdAt().isBefore(corte)).toList();
+                    var disponivel = conta.available();
+                    somaFaturada = somaFaturada.plus(conta.bill(corte, doCiclo, corte));
+                    abertas.removeAll(doCiclo);
+                    assertThat(conta.available()).isEqualTo(disponivel);
+                }
+                assertThat(conta.outstandingBalance()).isEqualTo(somaFaturada);
+                assertThat(conta.outstandingBalance().plus(conta.reserved())).isEqualTo(somaReservada);
+                assertThat(conta.available()).isEqualTo(brl("1000").minus(somaReservada));
+            }
+        }
     }
 }

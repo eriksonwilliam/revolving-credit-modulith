@@ -1,9 +1,12 @@
 package com.eriksonwilliam.revolvingcredit.account.domain;
 
+import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -15,11 +18,13 @@ import java.util.UUID;
  *   <li>limite total maior que zero; saldo devedor e reservado nunca negativos;</li>
  *   <li>limite, saldo e reservado na mesma moeda;</li>
  *   <li>disponível = limite total - saldo devedor - reservado, nunca negativo;</li>
- *   <li>{@code updatedAt} nunca é anterior a {@code createdAt} e nunca retrocede.</li>
+ *   <li>{@code updatedAt} nunca é anterior a {@code createdAt} e nunca retrocede;</li>
+ *   <li>cada corte faturado é posterior ao anterior.</li>
  * </ul>
  *
- * <p>O saldo devedor nasce zerado e nenhuma operação desta fase o altera: quem
- * transforma reserva em saldo é o fechamento de fatura, numa fase futura.
+ * <p>O saldo devedor nasce zerado e só cresce no faturamento de um ciclo, que
+ * move o valor do reservado para o saldo: o disponível não muda. Nenhuma
+ * operação o reduz ainda (pagamento e encargos estão fora do escopo).
  *
  * <p>Igualdade pelo identificador.
  */
@@ -29,13 +34,14 @@ public final class Account {
     private final UUID customerId;
     private final UUID creditLineId;
     private final Money totalLimit;
-    private final Money outstandingBalance;
+    private Money outstandingBalance;
     private Money reserved;
     private final Instant createdAt;
     private Instant updatedAt;
+    private Instant lastBilledCycleEnd;
 
     private Account(AccountId id, UUID customerId, UUID creditLineId, Money totalLimit, Money outstandingBalance,
-            Money reserved, Instant createdAt, Instant updatedAt) {
+            Money reserved, Instant createdAt, Instant updatedAt, Instant lastBilledCycleEnd) {
         this.id = Objects.requireNonNull(id, "id");
         if (customerId == null) {
             throw new InvalidAccountDataException("customerId", "obrigatório");
@@ -50,6 +56,7 @@ public final class Account {
         this.reserved = Objects.requireNonNull(reserved, "reserved");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
+        this.lastBilledCycleEnd = lastBilledCycleEnd;
         if (!totalLimit.isPositive()) {
             throw new InvalidAccountDataException("totalLimit", "deve ser maior que zero");
         }
@@ -75,14 +82,19 @@ public final class Account {
     public static Account open(AccountId id, UUID customerId, UUID creditLineId, Money totalLimit, Instant now) {
         Objects.requireNonNull(totalLimit, "totalLimit");
         var zero = Money.zero(totalLimit.currency());
-        return new Account(id, customerId, creditLineId, totalLimit, zero, zero, now, now);
+        return new Account(id, customerId, creditLineId, totalLimit, zero, zero, now, now, null);
     }
 
-    /** Reconstrói uma conta já persistida. */
+    /**
+     * Reconstrói uma conta já persistida.
+     *
+     * @param lastBilledCycleEnd último corte faturado, ou {@code null} se nenhum ciclo foi faturado
+     */
     public static Account restore(AccountId id, UUID customerId, UUID creditLineId, Money totalLimit,
-            Money outstandingBalance, Money reserved, Instant createdAt, Instant updatedAt) {
+            Money outstandingBalance, Money reserved, Instant createdAt, Instant updatedAt,
+            Instant lastBilledCycleEnd) {
         return new Account(id, customerId, creditLineId, totalLimit, outstandingBalance, reserved, createdAt,
-                updatedAt);
+                updatedAt, lastBilledCycleEnd);
     }
 
     public Money available() {
@@ -112,6 +124,48 @@ public final class Account {
         reserved = reserved.plus(amount);
         updatedAt = now;
         return new Reservation(reservationId, id, amount, now);
+    }
+
+    /**
+     * Fatura o ciclo: move a soma das reservas do reservado para o saldo devedor.
+     *
+     * <p>Recebe as reservas ainda não faturadas feitas antes do corte. Uma lista
+     * vazia fatura zero, mas registra o corte. Valores somados sem multiplicação
+     * nem percentual: não há encargo nesta versão.
+     *
+     * @return soma faturada
+     * @throws CycleAlreadyBilledException se o corte não for posterior ao último faturado
+     * @throws InvalidAccountDataException se uma reserva for de outra conta, não for anterior ao
+     *         corte ou se a soma passar do reservado
+     */
+    public Money bill(Instant cycleEnd, List<Reservation> reservations, Instant now) {
+        Objects.requireNonNull(cycleEnd, "cycleEnd");
+        Objects.requireNonNull(reservations, "reservations");
+        Objects.requireNonNull(now, "now");
+        if (lastBilledCycleEnd != null && !cycleEnd.isAfter(lastBilledCycleEnd)) {
+            throw new CycleAlreadyBilledException(customerId, cycleEnd, lastBilledCycleEnd);
+        }
+        if (now.isBefore(updatedAt)) {
+            throw new InvalidAccountDataException("updatedAt", "não pode retroceder");
+        }
+        var total = Money.zero(totalLimit.currency());
+        for (var reservation : reservations) {
+            if (!reservation.accountId().equals(id)) {
+                throw new InvalidAccountDataException("reservations", "reserva de outra conta");
+            }
+            if (!reservation.createdAt().isBefore(cycleEnd)) {
+                throw new InvalidAccountDataException("reservations", "reserva não é anterior ao corte");
+            }
+            total = total.plus(reservation.amount());
+        }
+        if (total.isGreaterThan(reserved)) {
+            throw new InvalidAccountDataException("reserved", "faturamento maior que o reservado");
+        }
+        reserved = reserved.minus(total);
+        outstandingBalance = outstandingBalance.plus(total);
+        lastBilledCycleEnd = cycleEnd;
+        updatedAt = now;
+        return total;
     }
 
     public AccountId id() {
@@ -144,6 +198,11 @@ public final class Account {
 
     public Instant updatedAt() {
         return updatedAt;
+    }
+
+    /** Último corte faturado; vazio se nenhum ciclo foi faturado. */
+    public Optional<Instant> lastBilledCycleEnd() {
+        return Optional.ofNullable(lastBilledCycleEnd);
     }
 
     @Override

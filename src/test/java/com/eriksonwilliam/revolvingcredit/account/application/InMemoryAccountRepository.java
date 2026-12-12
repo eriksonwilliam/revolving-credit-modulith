@@ -1,7 +1,9 @@
 package com.eriksonwilliam.revolvingcredit.account.application;
 
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
+import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
 import com.eriksonwilliam.revolvingcredit.account.domain.Reservation;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +16,7 @@ class InMemoryAccountRepository implements AccountRepository {
 
     final Map<UUID, Account> byCustomer = new LinkedHashMap<>();
     final List<Reservation> reservations = new ArrayList<>();
+    final Map<UUID, Instant> billedCycleEnd = new LinkedHashMap<>();
 
     @Override
     public boolean addIfAbsent(Account account) {
@@ -31,7 +34,8 @@ class InMemoryAccountRepository implements AccountRepository {
     public Optional<Account> lockByCustomerId(UUID customerId) {
         return Optional.ofNullable(byCustomer.get(customerId)).map(account -> Account.restore(
                 account.id(), account.customerId(), account.creditLineId(), account.totalLimit(),
-                account.outstandingBalance(), account.reserved(), account.createdAt(), account.updatedAt()));
+                account.outstandingBalance(), account.reserved(), account.createdAt(), account.updatedAt(),
+                account.lastBilledCycleEnd().orElse(null)));
     }
 
     @Override
@@ -42,5 +46,20 @@ class InMemoryAccountRepository implements AccountRepository {
     @Override
     public void addReservation(Reservation reservation) {
         reservations.add(reservation);
+    }
+
+    @Override
+    public List<Reservation> unbilledReservationsBefore(AccountId accountId, Instant cycleEnd) {
+        return reservations.stream()
+                .filter(reservation -> reservation.accountId().equals(accountId)
+                        && !billedCycleEnd.containsKey(reservation.id())
+                        && reservation.createdAt().isBefore(cycleEnd))
+                .toList();
+    }
+
+    @Override
+    public void markBilled(AccountId accountId, Instant cycleEnd) {
+        unbilledReservationsBefore(accountId, cycleEnd)
+                .forEach(reservation -> billedCycleEnd.put(reservation.id(), cycleEnd));
     }
 }

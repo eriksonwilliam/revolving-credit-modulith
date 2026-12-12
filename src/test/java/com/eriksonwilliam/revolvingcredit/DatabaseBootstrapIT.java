@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,21 +25,59 @@ class DatabaseBootstrapIT {
     private int port;
 
     @Test
-    void flywayAplicaALinhaDeBaseSemFalhas() {
+    void flywayAplicaTodasAsMigrationsSemFalhas() {
         var migrations = jdbc.sql("select version, success from flyway_schema_history where version is not null order by installed_rank")
                 .query((rs, row) -> rs.getString("version") + ":" + rs.getBoolean("success"))
                 .list();
 
-        assertThat(migrations).containsExactly("1:true");
+        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true");
     }
 
+    /** Dono de cada tabela; uma tabela nova sem dono declarado aqui faz o teste falhar. */
+    private static final Map<String, String> DONO_DA_TABELA = Map.of(
+            "flyway_schema_history", "flyway",
+            "event_publication", "modulith",
+            "customer", "customer",
+            "credit_line", "creditline");
+
     @Test
-    void naoCriaTabelasDeNegocioNaFaseZero() {
+    void todaTabelaTemUmDonoConhecido() {
         var tabelas = jdbc.sql("select table_name from information_schema.tables where table_schema = 'public'")
                 .query(String.class)
                 .list();
 
-        assertThat(tabelas).containsExactly("flyway_schema_history");
+        assertThat(tabelas).containsExactlyInAnyOrderElementsOf(DONO_DA_TABELA.keySet());
+    }
+
+    @Test
+    void nenhumaChaveEstrangeiraCruzaModulos() {
+        var chaves = jdbc.sql("""
+                select origem.relname as tabela, destino.relname as referenciada
+                from pg_constraint fk
+                join pg_class origem on origem.oid = fk.conrelid
+                join pg_class destino on destino.oid = fk.confrelid
+                join pg_namespace esquema on esquema.oid = origem.relnamespace
+                where fk.contype = 'f' and esquema.nspname = 'public'
+                """)
+                .query((rs, row) -> Map.entry(rs.getString("tabela"), rs.getString("referenciada")))
+                .list();
+
+        assertThat(chaves)
+                .as("chaves estrangeiras entre tabelas de módulos diferentes")
+                .allSatisfy(fk -> assertThat(DONO_DA_TABELA.get(fk.getKey()))
+                        .isEqualTo(DONO_DA_TABELA.get(fk.getValue())));
+    }
+
+    @Test
+    void creditLineNaoReferenciaCustomerPorChaveEstrangeira() {
+        var restricoes = jdbc.sql("""
+                select constraint_type from information_schema.table_constraints
+                where table_schema = 'public' and table_name = 'credit_line'
+                """)
+                .query(String.class)
+                .list();
+
+        assertThat(restricoes).doesNotContain("FOREIGN KEY").contains("PRIMARY KEY", "UNIQUE");
     }
 
     @Test

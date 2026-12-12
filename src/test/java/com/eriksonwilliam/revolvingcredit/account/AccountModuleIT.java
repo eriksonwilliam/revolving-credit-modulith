@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.Scenario;
@@ -39,6 +40,9 @@ class AccountModuleIT {
 
     @Autowired
     private AccountBilling accountBilling;
+
+    @Autowired
+    private AccountPayments accountPayments;
 
     @Autowired
     private JdbcClient jdbc;
@@ -191,5 +195,36 @@ class AccountModuleIT {
                 .param("cliente", cliente)
                 .query((row, n) -> row.getTimestamp(1) == null ? "aberta" : row.getTimestamp(1).toInstant().toString())
                 .list();
+    }
+
+    @Test
+    void pagamentoPelaPortaPublicaBaixaOSaldoELiberaLimite(Scenario scenario) {
+        var evento = aprovacao("1000");
+        scenario.publish(evento).andWaitForStateChange(() -> conta(evento.customerId()));
+        reservar(evento.customerId(), "400");
+        var corte = Instant.now().truncatedTo(ChronoUnit.MICROS).plusMillis(1);
+        aguardarPassar(corte);
+        transaction.execute(status -> accountBilling.bill(evento.customerId(), corte));
+        var pagamento = new BalancePayment(UUID.randomUUID(), evento.customerId(),
+                Money.of(new BigDecimal("150"), "BRL"));
+
+        transaction.executeWithoutResult(status -> accountPayments.applyPayment(pagamento));
+
+        assertThat(conta(evento.customerId()).get("outstanding_balance")).isEqualTo(new BigDecimal("250.00"));
+        assertThat(jdbc.sql("select amount from account_payment where id = :id")
+                .param("id", pagamento.paymentId()).query(BigDecimal.class).single())
+                .isEqualTo(new BigDecimal("150.00"));
+        // Mesmo pagamento aplicado de novo: a chave primária impede a segunda baixa.
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> accountPayments.applyPayment(pagamento)))
+                .isInstanceOf(DuplicateKeyException.class);
+        assertThat(conta(evento.customerId()).get("outstanding_balance")).isEqualTo(new BigDecimal("250.00"));
+    }
+
+    @Test
+    void pagamentoForaDeTransacaoEhRejeitado() {
+        var pagamento = new BalancePayment(UUID.randomUUID(), UUID.randomUUID(), Money.of(BigDecimal.ONE, "BRL"));
+
+        assertThatThrownBy(() -> accountPayments.applyPayment(pagamento))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 }

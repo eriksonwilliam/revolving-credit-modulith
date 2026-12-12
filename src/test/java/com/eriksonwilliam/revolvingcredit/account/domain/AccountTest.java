@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
+import com.eriksonwilliam.revolvingcredit.account.PaymentExceedsOutstandingBalanceException;
 import com.eriksonwilliam.revolvingcredit.shared.CurrencyMismatchException;
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -374,6 +376,103 @@ class AccountTest {
                 assertThat(conta.outstandingBalance()).isEqualTo(somaFaturada);
                 assertThat(conta.outstandingBalance().plus(conta.reserved())).isEqualTo(somaReservada);
                 assertThat(conta.available()).isEqualTo(brl("1000").minus(somaReservada));
+            }
+        }
+    }
+
+    @Test
+    void pagamentoReduzOSaldoELiberaOMesmoValorNoDisponivel() {
+        var conta = Account.restore(ID, CLIENTE, LINHA, brl("1000"), brl("400"), brl("30"), ABERTURA, ABERTURA,
+                ABERTURA);
+        var pagamento = new UUID(0, 21);
+
+        var aplicado = conta.applyPayment(pagamento, brl("150"), DEPOIS);
+
+        assertThat(aplicado).isEqualTo(new AppliedPayment(pagamento, ID, brl("150"), DEPOIS));
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("250"));
+        assertThat(conta.reserved()).isEqualTo(brl("30"));
+        assertThat(conta.available()).isEqualTo(brl("720"));
+        assertThat(conta.updatedAt()).isEqualTo(DEPOIS);
+
+        conta.applyPayment(new UUID(0, 22), brl("250"), DEPOIS);
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("0"));
+        assertThat(conta.available()).isEqualTo(brl("970"));
+    }
+
+    @Test
+    void pagamentoMaiorQueOSaldoEhRecusadoSemAlterarAConta() {
+        var conta = Account.restore(ID, CLIENTE, LINHA, brl("1000"), brl("100"), brl("0"), ABERTURA, ABERTURA,
+                null);
+
+        assertThatThrownBy(() -> conta.applyPayment(new UUID(0, 21), brl("100.01"), DEPOIS))
+                .isInstanceOf(PaymentExceedsOutstandingBalanceException.class)
+                .hasMessageContaining(CLIENTE.toString());
+        assertThatThrownBy(() -> conta("1000").applyPayment(new UUID(0, 21), brl("0.01"), DEPOIS))
+                .isInstanceOf(PaymentExceedsOutstandingBalanceException.class);
+
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("100"));
+        assertThat(conta.updatedAt()).isEqualTo(ABERTURA);
+    }
+
+    @Test
+    void pagamentoInvalidoEhRecusado() {
+        var conta = Account.restore(ID, CLIENTE, LINHA, brl("1000"), brl("100"), brl("0"), ABERTURA, DEPOIS, null);
+
+        assertThat(invalido(() -> conta.applyPayment(new UUID(0, 21), brl("0"), DEPOIS)).field()).isEqualTo("amount");
+        assertThat(invalido(() -> conta.applyPayment(new UUID(0, 21), brl("-1"), DEPOIS)).field())
+                .isEqualTo("amount");
+        assertThat(invalido(() -> conta.applyPayment(new UUID(0, 21), brl("1"), ABERTURA)).field())
+                .isEqualTo("updatedAt");
+        assertThatThrownBy(() -> conta.applyPayment(new UUID(0, 21), Money.of(BigDecimal.ONE, "USD"), DEPOIS))
+                .isInstanceOf(CurrencyMismatchException.class);
+        assertThatThrownBy(() -> conta.applyPayment(null, brl("1"), DEPOIS)).hasMessage("paymentId");
+        assertThatThrownBy(() -> conta.applyPayment(new UUID(0, 21), null, DEPOIS)).hasMessage("amount");
+        assertThatThrownBy(() -> conta.applyPayment(new UUID(0, 21), brl("1"), null)).hasMessage("now");
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("100"));
+    }
+
+    /**
+     * Propriedade: em qualquer sequência de reservas, faturamentos e pagamentos,
+     * saldo = faturado - pago, saldo + reservado = reservado total - pago e o
+     * pagamento sobe o disponível exatamente pelo valor pago.
+     */
+    @Test
+    void reservasFaturamentosEPagamentosPreservamOsTotais() {
+        var aleatorio = new Random(20260401);
+        for (int rodada = 0; rodada < 200; rodada++) {
+            var conta = conta("1000");
+            var instante = ABERTURA;
+            var abertas = new ArrayList<Reservation>();
+            var reservado = brl("0");
+            var faturado = brl("0");
+            var pago = brl("0");
+            for (int passo = 0; passo < 40; passo++) {
+                instante = instante.plusSeconds(1 + aleatorio.nextInt(5));
+                int acao = aleatorio.nextInt(3);
+                if (acao == 0) {
+                    var valor = brl("%d.%02d".formatted(aleatorio.nextInt(80), aleatorio.nextInt(100)));
+                    if (valor.isPositive() && !valor.isGreaterThan(conta.available())) {
+                        abertas.add(conta.reserve(UUID.randomUUID(), valor, instante));
+                        reservado = reservado.plus(valor);
+                    }
+                } else if (acao == 1) {
+                    var corte = instante;
+                    var doCiclo = abertas.stream().filter(r -> r.createdAt().isBefore(corte)).toList();
+                    faturado = faturado.plus(conta.bill(corte, doCiclo, corte));
+                    abertas.removeAll(doCiclo);
+                } else if (conta.outstandingBalance().isPositive()) {
+                    var saldo = conta.outstandingBalance().amount();
+                    var valor = brl(saldo.multiply(new BigDecimal(aleatorio.nextInt(100) + 1))
+                            .divide(new BigDecimal(100), 2, RoundingMode.DOWN).max(new BigDecimal("0.01"))
+                            .toPlainString());
+                    var disponivel = conta.available();
+                    conta.applyPayment(UUID.randomUUID(), valor, instante);
+                    pago = pago.plus(valor);
+                    assertThat(conta.available()).isEqualTo(disponivel.plus(valor));
+                }
+                assertThat(conta.outstandingBalance()).isEqualTo(faturado.minus(pago));
+                assertThat(conta.outstandingBalance().plus(conta.reserved())).isEqualTo(reservado.minus(pago));
+                assertThat(conta.available()).isEqualTo(brl("1000").minus(reservado).plus(pago));
             }
         }
     }

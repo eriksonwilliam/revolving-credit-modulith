@@ -8,11 +8,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.eriksonwilliam.revolvingcredit.account.AccountBilling;
 import com.eriksonwilliam.revolvingcredit.account.AccountLimits;
 import com.eriksonwilliam.revolvingcredit.account.AccountNotFoundException;
+import com.eriksonwilliam.revolvingcredit.account.AccountPayments;
+import com.eriksonwilliam.revolvingcredit.account.BalancePayment;
+import com.eriksonwilliam.revolvingcredit.account.PaymentExceedsOutstandingBalanceException;
 import com.eriksonwilliam.revolvingcredit.account.BilledCycle;
 import com.eriksonwilliam.revolvingcredit.account.BilledReservation;
 import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
 import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
 import com.eriksonwilliam.revolvingcredit.account.LimitReservation;
+import com.eriksonwilliam.revolvingcredit.account.application.ApplyPayment;
 import com.eriksonwilliam.revolvingcredit.account.application.BillCycle;
 import com.eriksonwilliam.revolvingcredit.account.application.ReserveLimit;
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
@@ -127,6 +131,10 @@ class ModularityTests {
         assertThat(account.isExposed(BilledReservation.class)).isTrue();
         assertThat(account.isExposed(CycleAlreadyBilledException.class)).isTrue();
         assertThat(account.isExposed(BillCycle.class)).isFalse();
+        assertThat(account.isExposed(AccountPayments.class)).isTrue();
+        assertThat(account.isExposed(BalancePayment.class)).isTrue();
+        assertThat(account.isExposed(PaymentExceedsOutstandingBalanceException.class)).isTrue();
+        assertThat(account.isExposed(ApplyPayment.class)).isFalse();
     }
 
     @Test

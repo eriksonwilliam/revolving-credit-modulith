@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.account.application;
 
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
+import com.eriksonwilliam.revolvingcredit.account.domain.AppliedPayment;
 import com.eriksonwilliam.revolvingcredit.account.domain.Reservation;
 import java.time.Instant;
 import java.util.List;
@@ -37,4 +38,6 @@ public interface AccountRepository {
      * devolve. Só é exato com a conta bloqueada por {@link #lockByCustomerId}.
      */
     void markBilled(AccountId accountId, Instant cycleEnd);
+
+    void addPayment(AppliedPayment payment);
 }

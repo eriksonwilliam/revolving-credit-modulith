@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.account.application;
 
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
+import com.eriksonwilliam.revolvingcredit.account.domain.AppliedPayment;
 import com.eriksonwilliam.revolvingcredit.account.domain.Reservation;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ class InMemoryAccountRepository implements AccountRepository {
     final Map<UUID, Account> byCustomer = new LinkedHashMap<>();
     final List<Reservation> reservations = new ArrayList<>();
     final Map<UUID, Instant> billedCycleEnd = new LinkedHashMap<>();
+    final List<AppliedPayment> payments = new ArrayList<>();
 
     @Override
     public boolean addIfAbsent(Account account) {
@@ -61,5 +63,10 @@ class InMemoryAccountRepository implements AccountRepository {
     public void markBilled(AccountId accountId, Instant cycleEnd) {
         unbilledReservationsBefore(accountId, cycleEnd)
                 .forEach(reservation -> billedCycleEnd.put(reservation.id(), cycleEnd));
+    }
+
+    @Override
+    public void addPayment(AppliedPayment payment) {
+        payments.add(payment);
     }
 }

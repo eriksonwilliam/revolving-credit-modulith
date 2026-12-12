@@ -38,6 +38,7 @@ public abstract class CreditLineIntegrationTest {
         // A aprovação abre uma conta no account; limpar só o creditline deixaria
         // contas órfãs de um teste para o outro.
         jdbc.sql("delete from account_limit_reservation").update();
+        jdbc.sql("delete from account_payment").update();
         jdbc.sql("delete from account").update();
         jdbc.sql("delete from credit_line").update();
         jdbc.sql("delete from customer").update();

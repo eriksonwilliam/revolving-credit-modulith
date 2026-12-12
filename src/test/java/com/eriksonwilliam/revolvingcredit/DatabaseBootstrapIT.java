@@ -30,21 +30,22 @@ class DatabaseBootstrapIT {
                 .query((rs, row) -> rs.getString("version") + ":" + rs.getBoolean("success"))
                 .list();
 
-        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true");
+        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true", "10:true");
     }
 
     /** Dono de cada tabela; uma tabela nova sem dono declarado aqui faz o teste falhar. */
-    private static final Map<String, String> DONO_DA_TABELA = Map.of(
-            "flyway_schema_history", "flyway",
-            "event_publication", "modulith",
-            "customer", "customer",
-            "credit_line", "creditline",
-            "account", "account",
-            "account_limit_reservation", "account",
-            "purchase", "purchase",
-            "invoice", "billing",
-            "invoice_line", "billing",
-            "payable_invoice", "payment");
+    private static final Map<String, String> DONO_DA_TABELA = Map.ofEntries(
+            Map.entry("flyway_schema_history", "flyway"),
+            Map.entry("event_publication", "modulith"),
+            Map.entry("customer", "customer"),
+            Map.entry("credit_line", "creditline"),
+            Map.entry("account", "account"),
+            Map.entry("account_limit_reservation", "account"),
+            Map.entry("account_payment", "account"),
+            Map.entry("purchase", "purchase"),
+            Map.entry("invoice", "billing"),
+            Map.entry("invoice_line", "billing"),
+            Map.entry("payable_invoice", "payment"));
 
     @Test
     void todaTabelaTemUmDonoConhecido() {
@@ -74,7 +75,8 @@ class DatabaseBootstrapIT {
                         .isEqualTo(DONO_DA_TABELA.get(fk.getValue())));
         // FK dentro de um módulo é permitida; a consulta acima de fato as enxerga.
         assertThat(chaves).containsExactlyInAnyOrder(
-                Map.entry("account_limit_reservation", "account"), Map.entry("invoice_line", "invoice"));
+                Map.entry("account_limit_reservation", "account"), Map.entry("account_payment", "account"),
+                Map.entry("invoice_line", "invoice"));
     }
 
     @Test

@@ -56,6 +56,7 @@ public abstract class PurchaseIntegrationTest {
         jdbc.sql("delete from invoice").update();
         jdbc.sql("delete from purchase").update();
         jdbc.sql("delete from account_limit_reservation").update();
+        jdbc.sql("delete from account_payment").update();
         jdbc.sql("delete from account").update();
         jdbc.sql("delete from credit_line").update();
         jdbc.sql("delete from customer").update();

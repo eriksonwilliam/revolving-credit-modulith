@@ -89,7 +89,7 @@ jobs:
         run: |
           docker compose exec -T postgres sh -c \
             'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F : -c "select version, success from flyway_schema_history order by installed_rank"' \
-            | paste -sd, - | grep -qx '1:t,2:t,3:t,4:t,5:t,6:t,7:t,8:t,9:t'
+            | paste -sd, - | grep -qx '1:t,2:t,3:t,4:t,5:t,6:t,7:t,8:t,9:t,10:t'
 
       - name: Derrubar ambiente
         if: always()

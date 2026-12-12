@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.eriksonwilliam.revolvingcredit.account.AccountNotFoundException;
+import com.eriksonwilliam.revolvingcredit.account.BalancePayment;
+import com.eriksonwilliam.revolvingcredit.account.PaymentExceedsOutstandingBalanceException;
+import com.eriksonwilliam.revolvingcredit.account.domain.AppliedPayment;
 import com.eriksonwilliam.revolvingcredit.account.BilledCycle;
 import com.eriksonwilliam.revolvingcredit.account.BilledReservation;
 import com.eriksonwilliam.revolvingcredit.account.CycleAlreadyBilledException;
@@ -37,6 +40,7 @@ class AccountUseCasesTest {
             repository, () -> new AccountId(new UUID(0, sequencia.incrementAndGet())), relogio);
     private final ReserveLimit reserveLimit = new ReserveLimit(repository, relogio);
     private final BillCycle billCycle = new BillCycle(repository, relogio);
+    private final ApplyPayment applyPayment = new ApplyPayment(repository, relogio);
 
     private static Money brl(String valor) {
         return Money.of(new BigDecimal(valor), "BRL");
@@ -172,5 +176,40 @@ class AccountUseCasesTest {
         assertThatThrownBy(() -> new BilledReservation(UUID.randomUUID(), null, AGORA)).hasMessage("amount");
         assertThatThrownBy(() -> new BilledReservation(UUID.randomUUID(), brl("1"), null))
                 .hasMessage("reservedAt");
+    }
+
+    @Test
+    void pagamentoBaixaOSaldoEGravaOPagamento() {
+        openAccount.execute(CLIENTE, LINHA, LIMITE);
+        reserveLimit.reserve(new LimitReservation(new UUID(0, 11), CLIENTE, brl("400")));
+        billCycle.bill(CLIENTE, AGORA.plusSeconds(1));
+        var pagamento = new UUID(0, 21);
+
+        applyPayment.applyPayment(new BalancePayment(pagamento, CLIENTE, brl("150")));
+
+        var conta = repository.byCustomer.get(CLIENTE);
+        assertThat(conta.outstandingBalance()).isEqualTo(brl("250"));
+        assertThat(conta.available()).isEqualTo(brl("750"));
+        assertThat(repository.payments).containsExactly(
+                new AppliedPayment(pagamento, new AccountId(new UUID(0, 1)), brl("150"), AGORA));
+    }
+
+    @Test
+    void pagamentoRecusadoNaoGravaNada() {
+        openAccount.execute(CLIENTE, LINHA, LIMITE);
+
+        assertThatThrownBy(() -> applyPayment.applyPayment(new BalancePayment(UUID.randomUUID(), CLIENTE, brl("1"))))
+                .isInstanceOf(PaymentExceedsOutstandingBalanceException.class);
+        assertThatThrownBy(() -> applyPayment.applyPayment(
+                new BalancePayment(UUID.randomUUID(), new UUID(0, 5), brl("1"))))
+                .isInstanceOf(AccountNotFoundException.class);
+        assertThat(repository.payments).isEmpty();
+    }
+
+    @Test
+    void pedidoDeBaixaExigeTodosOsCampos() {
+        assertThatThrownBy(() -> new BalancePayment(null, CLIENTE, brl("1"))).hasMessage("paymentId");
+        assertThatThrownBy(() -> new BalancePayment(UUID.randomUUID(), null, brl("1"))).hasMessage("customerId");
+        assertThatThrownBy(() -> new BalancePayment(UUID.randomUUID(), CLIENTE, null)).hasMessage("amount");
     }
 }

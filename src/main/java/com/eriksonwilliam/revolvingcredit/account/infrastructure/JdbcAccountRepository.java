@@ -3,6 +3,7 @@ package com.eriksonwilliam.revolvingcredit.account.infrastructure;
 import com.eriksonwilliam.revolvingcredit.account.application.AccountRepository;
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
+import com.eriksonwilliam.revolvingcredit.account.domain.AppliedPayment;
 import com.eriksonwilliam.revolvingcredit.account.domain.Reservation;
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.sql.ResultSet;
@@ -134,6 +135,20 @@ class JdbcAccountRepository implements AccountRepository {
                 """)
                 .param("accountId", accountId.value())
                 .param("cycleEnd", Timestamp.from(cycleEnd))
+                .update();
+    }
+
+    @Override
+    public void addPayment(AppliedPayment payment) {
+        jdbc.sql("""
+                insert into account_payment (id, account_id, amount, currency, created_at)
+                values (:id, :accountId, :amount, :currency, :createdAt)
+                """)
+                .param("id", payment.id())
+                .param("accountId", payment.accountId().value())
+                .param("amount", payment.amount().amount())
+                .param("currency", payment.amount().currencyCode())
+                .param("createdAt", Timestamp.from(payment.createdAt()))
                 .update();
     }
 

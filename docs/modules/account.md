@@ -4,17 +4,19 @@
 
 Conta rotativa do titular: limite total, saldo devedor e limite reservado. Abre
 a conta quando o limite é aprovado, reserva limite para quem pede pela porta
-publicada `AccountLimits` e fatura o ciclo pela porta publicada
-`AccountBilling`.
+publicada `AccountLimits`, fatura o ciclo pela porta publicada
+`AccountBilling` e baixa pagamentos pela porta publicada `AccountPayments`.
 
 **Disponível = limite total − saldo devedor − reservado, nunca negativo.**
 
 Desde a fase 3, o faturamento de um ciclo move a soma das reservas do ciclo do
 reservado para o saldo devedor. O disponível não muda.
 
-> **Limitações explícitas:** nenhuma operação **reduz** o saldo devedor
-> (pagamento, baixa e encargos estão fora do escopo). Não há liberação nem
-> cancelamento de reserva.
+Desde a fase 4, o pagamento reduz o saldo devedor e libera o mesmo valor no
+disponível.
+
+> **Limitações explícitas:** não há saldo credor (pagamento acima do saldo é
+> recusado), encargos nem liberação ou cancelamento de reserva.
 
 ## Estrutura de pacotes
 
@@ -28,6 +30,8 @@ account/
 ├── AccountBilling.java                    API: porta de faturamento do ciclo
 ├── BilledCycle.java, BilledReservation.java API: resultado do faturamento
 ├── CycleAlreadyBilledException.java       API: corte não posterior ao último faturado
+├── AccountPayments.java, BalancePayment.java API: porta e pedido de baixa de pagamento
+├── PaymentExceedsOutstandingBalanceException.java API: pagamento acima do saldo devedor
 ├── domain/                                Account, AccountId, Reservation, sem Spring
 ├── application/                           OpenAccount, ReserveLimit (AccountLimits), BillCycle (AccountBilling), portas
 └── infrastructure/                        JdbcAccountRepository, CreditLimitApprovedListener, configuração
@@ -111,6 +115,20 @@ BilledCycle bill(UUID customerId, Instant cycleEnd);
 - O corte no futuro é recusado por quem chama (o `billing`, com o próprio
   relógio). O `account` garante só que o corte é posterior ao último faturado.
 - Erros: `AccountNotFoundException`, `CycleAlreadyBilledException`.
+
+## API publicada: `AccountPayments`
+
+```java
+void applyPayment(BalancePayment payment);   // paymentId, customerId, Money
+```
+
+- **Precisa de transação existente** (`Propagation.MANDATORY`), com o mesmo
+  lock da conta.
+- Saldo devedor − valor; disponível + valor. Valor maior que o saldo devedor:
+  `PaymentExceedsOutstandingBalanceException`, sem efeito.
+- Cada pagamento é gravado em `account_payment` com o id do pagamento como
+  chave primária (migration V10): o mesmo pagamento nunca é aplicado duas vezes,
+  mesmo que quem chama erre (`pagamentoPelaPortaPublicaBaixaOSaldoELiberaLimite`).
 
 ## Concorrência: lock pessimista
 

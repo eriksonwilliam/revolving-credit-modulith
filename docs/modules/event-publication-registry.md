@@ -28,7 +28,7 @@ nada** no registro — não há para quem entregar.
 | Evento | Consumidores de produção | Consumidores de teste |
 |---|---|---|
 | `CustomerRegistered` | `creditline.infrastructure.CustomerRegisteredListener` (abre a linha `PENDING`, idempotente) | `ConsumerProbe`, `RestartProbe` |
-| `CreditLimitApproved` | nenhum ainda; até lá, a aprovação não grava publicação em produção | `ApprovedLimitProbe` |
+| `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta, idempotente) | `ApprovedLimitProbe` |
 
 Cada consumidor gera a sua própria linha em `event_publication`
 (`listener_id`), concluída ou com falha de forma independente.
@@ -64,6 +64,7 @@ Cada consumidor gera a sua própria linha em `event_publication`
 | `CustomerRegistered` entregue mais de uma vez | uma única linha de crédito | `ON CONFLICT (customer_id) DO NOTHING` no `creditline` | `eventoEntregueMaisDeUmaVezAbreUmaUnicaLinha`, `customerRegisteredRepetidoNaoDuplicaALinha` |
 | Falha na transação da aprovação | nem aprovação nem publicação de `CreditLimitApproved` | transação do caso de uso | `aprovacaoEPublicacaoSaoGravadasNaMesmaTransacao` |
 | Aprovações simultâneas da mesma linha | uma aprovação, um evento; as outras falham e desfazem a própria publicação | versão otimista em `credit_line` | `aprovacoesSimultaneasGeramUmaUnicaAprovacaoEUmUnicoEvento` |
+| `CreditLimitApproved` entregue mais de uma vez | uma única conta | `ON CONFLICT DO NOTHING` (linha de crédito e cliente) no `account` | `creditLimitApprovedReentregueNaoAbreSegundaConta`, `reentregaDaAprovacaoNaoAbreSegundaConta` |
 | Reenvio de `CreditLimitApproved` | evento desserializado do JSON com `Money` igual ao original | Modulith + Jackson | `falhaDoConsumidorMantemAAprovacaoEPermiteReenvio` |
 
 ### O que **não** é garantido e depende de decisões futuras

@@ -12,8 +12,11 @@ import java.util.Currency;
  * sejam o mesmo valor e a igualdade do record funcione. A persistência usa
  * {@code NUMERIC(19,2)} mais uma coluna com o código da moeda.
  *
+ * <p>Aritmética e comparação só entre valores da mesma moeda; moedas diferentes
+ * lançam {@link CurrencyMismatchException}. Não há conversão de câmbio.
+ *
  * <p>A escala é fixa em 2 mesmo para moedas com outra quantidade de casas
- * decimais no ISO 4217; ver limitações no ADR-001.
+ * decimais no ISO 4217; ver ADR-004.
  *
  * @param amount quantia, escala 2
  * @param currency moeda ISO 4217
@@ -42,8 +45,41 @@ public record Money(BigDecimal amount, Currency currency) {
         return new Money(amount, currencyOf(currencyCode));
     }
 
+    public static Money zero(Currency currency) {
+        return new Money(BigDecimal.ZERO, currency);
+    }
+
+    public Money plus(Money other) {
+        requireSameCurrency(other);
+        return new Money(amount.add(other.amount), currency);
+    }
+
+    public Money minus(Money other) {
+        requireSameCurrency(other);
+        return new Money(amount.subtract(other.amount), currency);
+    }
+
+    /** Comparação pela quantia, independente da escala de entrada. */
+    public boolean isGreaterThan(Money other) {
+        requireSameCurrency(other);
+        return amount.compareTo(other.amount) > 0;
+    }
+
     public boolean isPositive() {
         return amount.signum() > 0;
+    }
+
+    public boolean isNegative() {
+        return amount.signum() < 0;
+    }
+
+    private void requireSameCurrency(Money other) {
+        if (other == null) {
+            throw new InvalidMoneyException("valor da operação obrigatório");
+        }
+        if (!currency.equals(other.currency)) {
+            throw new CurrencyMismatchException(currency, other.currency);
+        }
     }
 
     public String currencyCode() {

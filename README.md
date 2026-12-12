@@ -16,9 +16,10 @@ testes.
 | Fase | Entrega | Situação |
 |---|---|---|
 | 0 | esqueleto: sete módulos, PostgreSQL, Flyway, CI | concluída |
-| 1 | `customer` (cadastro e evento `CustomerRegistered`) e `creditline` (linha pendente por evento, aprovação e evento `CreditLimitApproved`) | em revisão |
+| 1 | `customer` (cadastro e evento `CustomerRegistered`) e `creditline` (linha pendente por evento, aprovação e evento `CreditLimitApproved`) | concluída |
+| 2 | `account` (conta aberta por `CreditLimitApproved`, reserva de limite com lock) e `purchase` (autorização e recusa sem efeito colateral) | em revisão |
 
-Os outros cinco módulos de domínio continuam só como pacotes reconhecidos pelo
+Os outros três módulos de domínio continuam só como pacotes reconhecidos pelo
 Spring Modulith, sem nenhuma funcionalidade. Ainda não há API HTTP de negócio:
 os casos de uso são exercitados pelos testes de integração (decisão no
 [ADR-002](docs/adr/ADR-002-persistencia-e-eventos-do-customer.md)).
@@ -28,6 +29,12 @@ os casos de uso são exercitados pelos testes de integração (decisão no
 > de uso `ApproveCreditLimit`; não existe regra, faixa ou valor padrão que
 > decida quanto conceder. Detalhes e demais limitações no
 > [ADR-001](docs/adr/ADR-001-monolito-modular.md#limitações-conhecidas).
+
+> **Limitação explícita: o saldo devedor não se move nesta fase.** O disponível
+> é `limite total − saldo devedor − reservado`. O saldo nasce zerado e nada o
+> altera; a compra só reserva limite. Quem transforma reserva em saldo é o
+> `billing`, no fechamento de fatura (fase 3). Ver
+> [docs/modules/account.md](docs/modules/account.md).
 
 ## O problema
 
@@ -57,16 +64,24 @@ automaticamente**, não apenas uma convenção de pastas. Cada módulo:
 
 O teste `ModularityTests` executa `ApplicationModules.verify()` a cada build:
 dependência circular, acesso a pacote interno ou dependência não declarada
-quebra o build. A única dependência entre módulos de domínio é
-`creditline → customer`, e ela passa só pelo evento público `CustomerRegistered`.
-Os demais declaram `allowedDependencies = {}`. A comunicação é por eventos
-publicados com o
+quebra o build. As dependências entre módulos de domínio são só estas, todas
+pela API pública do módulo de destino:
+
+| De | Para | Por |
+|---|---|---|
+| `creditline` | `customer` | evento `CustomerRegistered` |
+| `account` | `creditline` | evento `CreditLimitApproved` |
+| `purchase` | `account` | porta síncrona `AccountLimits`, na mesma transação da compra |
+
+Os demais declaram `allowedDependencies = {}`. A integração assíncrona é por
+eventos publicados com o
 [Event Publication Registry](docs/modules/event-publication-registry.md) do
 Spring Modulith, gravados na mesma transação da operação de negócio.
 
 Dinheiro é sempre o tipo de valor `Money` (`BigDecimal`, escala 2,
 `HALF_EVEN`, moeda ISO 4217), no módulo aberto `shared`, que só pode conter
-records e exceções dependentes do JDK.
+records e exceções dependentes do JDK
+([ADR-004](docs/adr/ADR-004-money-objeto-de-valor.md)).
 
 ## Por que monólito modular
 
@@ -118,24 +133,28 @@ src/main/java/com/eriksonwilliam/revolvingcredit/
 ```
 
 Cada pacote tem um `package-info.java` com `@ApplicationModule`, que documenta
-a responsabilidade do módulo e fecha suas dependências. `customer` e
-`creditline` têm implementação, com a mesma estrutura hexagonal:
+a responsabilidade do módulo e fecha suas dependências. `customer`,
+`creditline`, `account` e `purchase` têm implementação, todos com a mesma
+estrutura hexagonal:
 
 ```
-customer/                       creditline/
-├── CustomerRegistered.java     ├── CreditLimitApproved.java   API pública (evento)
-├── domain/                     ├── domain/                    agregado, sem Spring
-├── application/                ├── application/               casos de uso e portas
-└── infrastructure/             └── infrastructure/            JDBC, listener, beans
+<módulo>/
+├── <API pública>     evento (customer, creditline) ou porta e exceções (account)
+├── domain/           agregado e objetos de valor, sem Spring
+├── application/      casos de uso e portas
+└── infrastructure/   JDBC, listeners de eventos, configuração dos beans
 ```
 
-Detalhes em [docs/modules/customer.md](docs/modules/customer.md) e
-[docs/modules/creditline.md](docs/modules/creditline.md).
+Detalhes em [customer](docs/modules/customer.md),
+[creditline](docs/modules/creditline.md), [account](docs/modules/account.md) e
+[purchase](docs/modules/purchase.md).
 
 Migrations ficam em `src/main/resources/db/migration/`, numa pasta por dono
-(`customer/`, `modulith/`, `creditline/`), com numeração global única: V1 linha
-de base, V2 tabela `customer`, V3 tabela do registro de eventos, V4 tabela
-`credit_line`. Não há FK entre tabelas de módulos diferentes.
+(`customer/`, `modulith/`, `creditline/`, `account/`, `purchase/`), com
+numeração global única: V1 linha de base, V2 `customer`, V3 registro de eventos,
+V4 `credit_line`, V5 `account` e `account_limit_reservation`, V6 `purchase`.
+Não há FK entre tabelas de módulos diferentes; a única FK existente é interna
+ao `account`.
 
 ## Pré-requisitos
 
@@ -197,9 +216,10 @@ mvn verify                        # tudo, incluindo integração com Testcontain
 
 Testes unitários (Surefire, sem Spring e sem banco):
 
-- domínio do `customer` e do `creditline`: objetos de valor, invariantes dos
-  agregados e registro dos eventos;
-- `MoneyTest`: escala 2, `HALF_EVEN`, igualdade e moeda ISO 4217;
+- domínio de `customer`, `creditline`, `account` e `purchase`: objetos de
+  valor, invariantes dos agregados, registro dos eventos, disponível e reserva;
+- `MoneyTest`: escala 2, `HALF_EVEN`, igualdade, moeda ISO 4217 e propriedades
+  da aritmética (elemento neutro, comutatividade, associatividade, inversa);
 - casos de uso com fakes escritos à mão para repositório, relógio e publicador;
 - `ModularityTests` (tag `modularity`): `ApplicationModules.verify()`, os sete
   módulos de domínio e o `shared` reconhecidos, grafo de dependências fixado,
@@ -208,7 +228,7 @@ Testes unitários (Surefire, sem Spring e sem banco):
 
 Testes de integração (Failsafe, PostgreSQL 18.7 via Testcontainers):
 
-- `DatabaseBootstrapIT`: migrations V1 a V4, toda tabela com dono declarado,
+- `DatabaseBootstrapIT`: migrations V1 a V6, toda tabela com dono declarado,
   nenhuma FK entre módulos, sessão em UTC e prontidão `UP`;
 - `CustomerPersistenceIT`: criação e consulta, unicidade de e-mail e documento,
   rejeição de dado inválido e constraints do banco;
@@ -222,7 +242,12 @@ Testes de integração (Failsafe, PostgreSQL 18.7 via Testcontainers):
 - `JdbcCreditLineRepositoryIT`: `NUMERIC(19,2)`, unicidade por cliente,
   concorrência otimista e CHECKs;
 - `CreditLineModuleIT`: `@ApplicationModuleTest` do `creditline` sozinho, com
-  `Scenario`.
+  `Scenario`;
+- `AccountModuleIT`: `@ApplicationModuleTest` do `account` sozinho: abertura
+  idempotente por evento, reserva pela porta pública, exigência de transação;
+- `PurchaseAuthorizationIT`: jornada real até a compra, recusas sem efeito
+  colateral, reserva e compra na mesma transação;
+- `PurchaseConcurrencyIT`: threads reais disputando o mesmo limite.
 
 O `mvn verify` aplica o gate de cobertura de 100% de linhas e branches (JaCoCo,
 unitários e integração somados); o relatório fica em `target/site/jacoco/`.

@@ -5,6 +5,7 @@
 - **Fase:** 1 (`customer` + `creditline`)
 - **Relacionado:** [ADR-000](ADR-000-stack.md),
   [ADR-002](ADR-002-persistencia-e-eventos-do-customer.md),
+  [ADR-004](ADR-004-money-objeto-de-valor.md),
   [módulo creditline](../modules/creditline.md),
   [Event Publication Registry](../modules/event-publication-registry.md)
 
@@ -83,38 +84,12 @@ tabelas de donos diferentes; outro falha se surgir tabela sem dono declarado.
 
 ### 5. Módulo `shared`, aberto, só com tipos de valor
 
-`Money` (quantia `BigDecimal` com escala 2 e `HALF_EVEN`, moeda ISO 4217;
-persistido como `NUMERIC(19,2)` + `CHAR(3)`) vive em
-`com.eriksonwilliam.revolvingcredit.shared`, anotado
-`@ApplicationModule(type = OPEN)`.
-
-**Por que um módulo compartilhado:** quatro módulos futuros vão precisar do
-mesmo conceito de dinheiro. Copiar `Money` para cada um cria cópias que
-divergem (escala, arredondamento, validação de moeda) e eventos entre módulos
-com representações monetárias diferentes. Um tipo de valor imutável, sem
-comportamento de negócio, é o caso clássico de *shared kernel* pequeno.
-
-**Por que `OPEN`:** um módulo aberto não tem parte interna; tudo nele é API.
-Isso combina com um pacote que só contém tipos de valor.
-
-**Risco: o `shared` virar depósito.** É o destino comum de pacotes
-"compartilhados": utilitários, helpers, DTOs e regras que ninguém sabe onde
-colocar, até que todos os módulos dependam de tudo através dele. Mitigações,
-todas verificadas no build pelo `ModularityTests`:
-
-| Regra | Teste |
-|---|---|
-| só `record` ou exceção (nada de classe utilitária, serviço ou bean) | `sharedSoTemRecordsEExcecoes` |
-| depende só do JDK (nada de Spring, nada de outro módulo) | `sharedSoDependeDoJdk` |
-| sem subpacotes | `sharedNaoTemSubpacotes` |
-| é o único módulo aberto | `sharedEhOUnicoModuloAberto` |
-| quem usa precisa declarar `"shared"` em `allowedDependencies`, e o grafo está fixado | `dependenciasDiretasSaoSoAsEsperadas` |
-
-Testado: incluir uma classe utilitária no `shared` faz
-`sharedSoTemRecordsEExcecoes` falhar. As regras restringem a **forma** do
-conteúdo, não o **critério de entrada**. Um record com regra de negócio
-disfarçada ainda passaria. O critério fica escrito no `package-info.java`:
-entra só tipo de valor puro, usado por mais de um módulo de domínio.
+`Money` (`BigDecimal` com escala 2 e `HALF_EVEN`, moeda ISO 4217, persistido
+como `NUMERIC(19,2)` + `CHAR(3)`) vive no módulo aberto `shared`, que só pode
+conter records e exceções dependentes do JDK. A decisão completa (representação,
+aritmética só entre valores da mesma moeda, persistência, o risco de o `shared`
+virar depósito e as regras do `ModularityTests` que o limitam) está no
+[ADR-004](ADR-004-money-objeto-de-valor.md).
 
 **Ajuste em relação ao plano:** o plano previa
 `allowedDependencies = {"customer"}` no `creditline`. Com a lista explícita, o
@@ -188,8 +163,7 @@ evento para broker.
   inativação, então o `creditline` não sabe dela.
 - **Sem API HTTP**: os casos de uso são exercitados pelos testes de integração,
   como no `customer` (ADR-002).
-- **Escala fixa em 2 casas** para qualquer moeda ISO 4217, inclusive as que têm
-  outra quantidade de casas decimais (por exemplo, 0 ou 3).
+- Limitações de `Money` (escala fixa, sem câmbio): ver ADR-004.
 - **Sem retry automático** de publicações `FAILED` durante a execução; só no
   reinício ou por `FailedEventPublications.resubmit`.
 
@@ -200,7 +174,5 @@ evento para broker.
 | Microsserviços desde o início | custo de sistema distribuído sem motivo explícito (ver tabela acima) |
 | `creditline` consultar o `customer` por API síncrona | acoplaria a disponibilidade e o modelo do `customer`; o evento basta para abrir a linha |
 | Limite aprovado automaticamente com valor de configuração | exigiria inventar um número de política de crédito |
-| `Money` duplicado em cada módulo | definições que divergem e eventos com representações diferentes |
-| Dinheiro em centavos (`long`) | o requisito do projeto é `Money` com `BigDecimal`; centavos também fixariam 2 casas sem tornar isso explícito no tipo |
 | `shared` como módulo fechado comum | exigiria escolher um subpacote "API" num pacote que só tem API |
 | FK de `credit_line` para `customer` | acoplaria os schemas e a ordem de gravação; a linha nasce de um evento entregue depois do commit |

@@ -30,7 +30,7 @@ class DatabaseBootstrapIT {
                 .query((rs, row) -> rs.getString("version") + ":" + rs.getBoolean("success"))
                 .list();
 
-        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true");
+        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true");
     }
 
     /** Dono de cada tabela; uma tabela nova sem dono declarado aqui faz o teste falhar. */
@@ -41,7 +41,10 @@ class DatabaseBootstrapIT {
             "credit_line", "creditline",
             "account", "account",
             "account_limit_reservation", "account",
-            "purchase", "purchase");
+            "purchase", "purchase",
+            "invoice", "billing",
+            "invoice_line", "billing",
+            "payable_invoice", "payment");
 
     @Test
     void todaTabelaTemUmDonoConhecido() {
@@ -70,7 +73,8 @@ class DatabaseBootstrapIT {
                 .allSatisfy(fk -> assertThat(DONO_DA_TABELA.get(fk.getKey()))
                         .isEqualTo(DONO_DA_TABELA.get(fk.getValue())));
         // FK dentro de um módulo é permitida; a consulta acima de fato as enxerga.
-        assertThat(chaves).containsExactly(Map.entry("account_limit_reservation", "account"));
+        assertThat(chaves).containsExactlyInAnyOrder(
+                Map.entry("account_limit_reservation", "account"), Map.entry("invoice_line", "invoice"));
     }
 
     @Test

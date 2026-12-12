@@ -9,6 +9,8 @@ import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLi
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,9 @@ class AccountModuleIT {
 
     @Autowired
     private AccountLimits accountLimits;
+
+    @Autowired
+    private AccountBilling accountBilling;
 
     @Autowired
     private JdbcClient jdbc;
@@ -121,5 +126,70 @@ class AccountModuleIT {
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> accountLimits.reserve(reserva)))
                 .isInstanceOf(AccountNotFoundException.class);
+    }
+
+    @Test
+    void faturamentoPelaPortaPublicaMoveAsReservasDoCicloParaOSaldo(Scenario scenario) {
+        var evento = aprovacao("1000");
+        scenario.publish(evento).andWaitForStateChange(() -> conta(evento.customerId()));
+        var primeira = reservar(evento.customerId(), "100");
+        var segunda = reservar(evento.customerId(), "250.50");
+        var corte = Instant.now().truncatedTo(ChronoUnit.MICROS).plusMillis(1);
+        aguardarPassar(corte);
+        var depoisDoCorte = reservar(evento.customerId(), "30");
+
+        var faturado = transaction.execute(status -> accountBilling.bill(evento.customerId(), corte));
+
+        assertThat(faturado.total()).isEqualTo(Money.of(new BigDecimal("350.50"), "BRL"));
+        assertThat(faturado.cycleEnd()).isEqualTo(corte);
+        assertThat(faturado.reservations()).extracting(BilledReservation::reservationId)
+                .containsExactly(primeira.reservationId(), segunda.reservationId());
+        var conta = conta(evento.customerId());
+        assertThat(conta.get("outstanding_balance")).isEqualTo(new BigDecimal("350.50"));
+        assertThat(conta.get("reserved_amount")).isEqualTo(new BigDecimal("30.00"));
+        assertThat(cortesDasReservas(evento.customerId())).containsExactly(
+                corte.toString(), corte.toString(), "aberta");
+
+        assertThatThrownBy(() -> transaction.execute(status -> accountBilling.bill(evento.customerId(), corte)))
+                .isInstanceOf(CycleAlreadyBilledException.class);
+        var proximo = transaction.execute(status ->
+                accountBilling.bill(evento.customerId(), Instant.now().truncatedTo(ChronoUnit.MICROS)));
+        assertThat(proximo.reservations()).extracting(BilledReservation::reservationId)
+                .containsExactly(depoisDoCorte.reservationId());
+        assertThat(conta(evento.customerId()).get("reserved_amount")).isEqualTo(new BigDecimal("0.00"));
+    }
+
+    @Test
+    void faturamentoForaDeTransacaoEhRejeitado() {
+        assertThatThrownBy(() -> accountBilling.bill(UUID.randomUUID(), Instant.now()))
+                .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    @Test
+    void faturamentoSemContaEhRecusado() {
+        assertThatThrownBy(() -> transaction.execute(status -> accountBilling.bill(UUID.randomUUID(), Instant.now())))
+                .isInstanceOf(AccountNotFoundException.class);
+    }
+
+    private LimitReservation reservar(UUID cliente, String valor) {
+        var reserva = new LimitReservation(UUID.randomUUID(), cliente, Money.of(new BigDecimal(valor), "BRL"));
+        transaction.executeWithoutResult(status -> accountLimits.reserve(reserva));
+        return reserva;
+    }
+
+    private static void aguardarPassar(Instant instante) {
+        while (!Instant.now().isAfter(instante)) {
+            Thread.onSpinWait();
+        }
+    }
+
+    private List<String> cortesDasReservas(UUID cliente) {
+        return jdbc.sql("""
+                        select r.billed_cycle_end from account_limit_reservation r
+                        join account a on a.id = r.account_id
+                        where a.customer_id = :cliente order by r.created_at""")
+                .param("cliente", cliente)
+                .query((row, n) -> row.getTimestamp(1) == null ? "aberta" : row.getTimestamp(1).toInstant().toString())
+                .list();
     }
 }

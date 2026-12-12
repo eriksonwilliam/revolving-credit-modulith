@@ -1,0 +1,157 @@
+package com.eriksonwilliam.revolvingcredit.payment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
+import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
+import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
+import com.eriksonwilliam.revolvingcredit.shared.InvalidMoneyException;
+import com.eriksonwilliam.revolvingcredit.shared.Money;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.modulith.test.ApplicationModuleTest;
+import org.springframework.modulith.test.Scenario;
+import org.springframework.test.context.ActiveProfiles;
+import tools.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Teste de módulo: sobe só o {@code payment} (modo standalone), sem beans do
+ * {@code billing}. {@link InvoiceClosed} é publicado diretamente, como faria o
+ * módulo dono.
+ */
+@ApplicationModuleTest
+@Import(TestcontainersConfiguration.class)
+@ActiveProfiles("test")
+class PaymentModuleIT {
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private ApplicationContext context;
+
+    @Autowired
+    private JsonMapper json;
+
+    private static InvoiceClosed fechamento(String total, int versao) {
+        var corte = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        return new InvoiceClosed(UUID.randomUUID(), UUID.randomUUID(), corte,
+                Money.of(new BigDecimal(total), "BRL"), 2, corte.plusSeconds(1), versao);
+    }
+
+    private Map<String, Object> aPagar(UUID fatura) {
+        return jdbc.sql("""
+                        select customer_id, cycle_end, currency, amount_due, purchase_count, closed_at
+                        from payable_invoice where invoice_id = :fatura""")
+                .param("fatura", fatura)
+                .query().listOfRows().stream().findFirst().orElse(null);
+    }
+
+    private long registros(UUID fatura) {
+        return jdbc.sql("select count(*) from payable_invoice where invoice_id = :fatura")
+                .param("fatura", fatura).query(Long.class).single();
+    }
+
+    private String statusDasPublicacoes(UUID fatura, long esperadas) {
+        var status = jdbc.sql("select status from event_publication where serialized_event like :id")
+                .param("id", "%" + fatura + "%").query(String.class).list();
+        return status.size() == esperadas && !status.contains("PUBLISHED") && !status.contains("PROCESSING")
+                ? String.join(",", status) : null;
+    }
+
+    @Test
+    void sobeSemOsBeansDoBilling() {
+        assertThat(context.getBeanNamesForType(CloseInvoice.class)).isEmpty();
+    }
+
+    @Test
+    void invoiceClosedRegistraAFaturaAPagar(Scenario scenario) {
+        var evento = fechamento("400.00", 1);
+
+        scenario.publish(evento)
+                .andWaitForStateChange(() -> aPagar(evento.invoiceId()))
+                .andVerify(registro -> {
+                    assertThat(registro.get("customer_id")).isEqualTo(evento.customerId());
+                    assertThat(((Timestamp) registro.get("cycle_end")).toInstant()).isEqualTo(evento.cycleEnd());
+                    assertThat(registro.get("currency")).isEqualTo("BRL");
+                    assertThat(registro.get("amount_due")).isEqualTo(new BigDecimal("400.00"));
+                    assertThat(registro.get("purchase_count")).isEqualTo(2);
+                    assertThat(((Timestamp) registro.get("closed_at")).toInstant()).isEqualTo(evento.occurredAt());
+                });
+    }
+
+    @Test
+    void faturaVaziaEhRegistradaComZero(Scenario scenario) {
+        var evento = fechamento("0", 1);
+
+        scenario.publish(evento)
+                .andWaitForStateChange(() -> aPagar(evento.invoiceId()))
+                .andVerify(registro -> assertThat(registro.get("amount_due")).isEqualTo(new BigDecimal("0.00")));
+    }
+
+    @Test
+    void reentregaDoMesmoEventoNaoDuplicaNemAlteraOValor(Scenario scenario) {
+        var evento = fechamento("400.00", 1);
+        var mesmaFaturaOutroValor = new InvoiceClosed(evento.invoiceId(), evento.customerId(), evento.cycleEnd(),
+                Money.of(new BigDecimal("999.99"), "BRL"), 9, evento.occurredAt(), 1);
+
+        scenario.publish(evento).andWaitForStateChange(() -> aPagar(evento.invoiceId()));
+        scenario.publish(evento).andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 2));
+        scenario.publish(mesmaFaturaOutroValor)
+                .andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 3))
+                .andVerify(status -> assertThat(status).isEqualTo("COMPLETED,COMPLETED,COMPLETED"));
+
+        assertThat(registros(evento.invoiceId())).isEqualTo(1);
+        assertThat(aPagar(evento.invoiceId()).get("amount_due")).isEqualTo(new BigDecimal("400.00"));
+        assertThat(aPagar(evento.invoiceId()).get("purchase_count")).isEqualTo(2);
+    }
+
+    @Test
+    void versaoDesconhecidaNaoGravaNadaEFicaComFalha(Scenario scenario) {
+        var evento = fechamento("400.00", 2);
+
+        scenario.publish(evento)
+                .andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 1))
+                .andVerify(status -> assertThat(status).isEqualTo("FAILED"));
+
+        assertThat(registros(evento.invoiceId())).isZero();
+    }
+
+    @Test
+    void totalNegativoNaoGravaNadaEFicaComFalha(Scenario scenario) {
+        var evento = fechamento("-0.01", 1);
+
+        scenario.publish(evento)
+                .andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 1))
+                .andVerify(status -> assertThat(status).isEqualTo("FAILED"));
+
+        assertThat(registros(evento.invoiceId())).isZero();
+    }
+
+    /**
+     * Moeda fora da ISO 4217 não chega ao consumidor: {@link Money} usa
+     * {@code java.util.Currency}, e o evento serializado no registro não
+     * desserializa.
+     */
+    @Test
+    void moedaForaDaIso4217NaoDesserializa() {
+        var serializado = json.writeValueAsString(fechamento("10", 1));
+        assertThat(serializado).contains("\"BRL\"");
+
+        assertThatThrownBy(() -> json.readValue(serializado.replace("\"BRL\"", "\"ZZZ\""), InvoiceClosed.class))
+                .isInstanceOf(InvalidFormatException.class)
+                .hasMessageContaining("Unrecognized currency");
+        assertThatThrownBy(() -> Money.of(BigDecimal.ONE, "ZZZ")).isInstanceOf(InvalidMoneyException.class);
+    }
+}

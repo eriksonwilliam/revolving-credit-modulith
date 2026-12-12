@@ -8,6 +8,9 @@ import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -55,7 +58,7 @@ class JdbcAccountRepository implements AccountRepository {
     public Optional<Account> lockByCustomerId(UUID customerId) {
         return jdbc.sql("""
                 select id, customer_id, credit_line_id, currency, total_limit, outstanding_balance,
-                       reserved_amount, created_at, updated_at
+                       reserved_amount, created_at, updated_at, last_billed_cycle_end
                 from account
                 where customer_id = :customerId
                 for update
@@ -71,13 +74,16 @@ class JdbcAccountRepository implements AccountRepository {
                 update account
                 set outstanding_balance = :balance,
                     reserved_amount = :reserved,
-                    updated_at = :updatedAt
+                    updated_at = :updatedAt,
+                    last_billed_cycle_end = :lastBilledCycleEnd
                 where id = :id
                 """)
                 .param("id", account.id().value())
                 .param("balance", account.outstandingBalance().amount())
                 .param("reserved", account.reserved().amount())
                 .param("updatedAt", Timestamp.from(account.updatedAt()))
+                .param("lastBilledCycleEnd", account.lastBilledCycleEnd().map(Timestamp::from).orElse(null),
+                        Types.TIMESTAMP)
                 .update();
     }
 
@@ -95,6 +101,42 @@ class JdbcAccountRepository implements AccountRepository {
                 .update();
     }
 
+    @Override
+    public List<Reservation> unbilledReservationsBefore(AccountId accountId, Instant cycleEnd) {
+        // Servida pelo índice parcial account_limit_reservation_unbilled_idx (V7).
+        return jdbc.sql("""
+                select id, account_id, amount, currency, created_at
+                from account_limit_reservation
+                where account_id = :accountId
+                  and billed_cycle_end is null
+                  and created_at < :cycleEnd
+                order by created_at, id
+                """)
+                .param("accountId", accountId.value())
+                .param("cycleEnd", Timestamp.from(cycleEnd))
+                .query((row, rowNumber) -> new Reservation(
+                        row.getObject("id", UUID.class),
+                        new AccountId(row.getObject("account_id", UUID.class)),
+                        Money.of(row.getBigDecimal("amount"), row.getString("currency")),
+                        row.getTimestamp("created_at").toInstant()))
+                .list();
+    }
+
+    @Override
+    public void markBilled(AccountId accountId, Instant cycleEnd) {
+        // Mesmo predicado da leitura: com a conta bloqueada, marca exatamente as reservas lidas.
+        jdbc.sql("""
+                update account_limit_reservation
+                set billed_cycle_end = :cycleEnd
+                where account_id = :accountId
+                  and billed_cycle_end is null
+                  and created_at < :cycleEnd
+                """)
+                .param("accountId", accountId.value())
+                .param("cycleEnd", Timestamp.from(cycleEnd))
+                .update();
+    }
+
     private static Account toAccount(ResultSet row, int rowNumber) throws SQLException {
         var currency = row.getString("currency");
         return Account.restore(
@@ -105,6 +147,8 @@ class JdbcAccountRepository implements AccountRepository {
                 Money.of(row.getBigDecimal("outstanding_balance"), currency),
                 Money.of(row.getBigDecimal("reserved_amount"), currency),
                 row.getTimestamp("created_at").toInstant(),
-                row.getTimestamp("updated_at").toInstant());
+                row.getTimestamp("updated_at").toInstant(),
+                Optional.ofNullable(row.getTimestamp("last_billed_cycle_end")).map(Timestamp::toInstant)
+                        .orElse(null));
     }
 }

@@ -17,12 +17,13 @@ testes.
 |---|---|---|
 | 0 | esqueleto: sete módulos, PostgreSQL, Flyway, CI | concluída |
 | 1 | `customer` (cadastro e evento `CustomerRegistered`) e `creditline` (linha pendente por evento, aprovação e evento `CreditLimitApproved`) | concluída |
-| 2 | `account` (conta aberta por `CreditLimitApproved`, reserva de limite com lock) e `purchase` (autorização e recusa sem efeito colateral) | em revisão |
+| 2 | `account` (conta aberta por `CreditLimitApproved`, reserva de limite com lock) e `purchase` (autorização e recusa sem efeito colateral) | concluída |
+| 3 | `billing` (fechamento da fatura do ciclo, reserva vira saldo devedor, evento `InvoiceClosed`) e consumidor mínimo no `payment` (fatura a pagar, idempotente) | em revisão |
 
-Os outros três módulos de domínio continuam só como pacotes reconhecidos pelo
-Spring Modulith, sem nenhuma funcionalidade. Ainda não há API HTTP de negócio:
+O `notification` continua só como pacote reconhecido pelo Spring Modulith, sem
+nenhuma funcionalidade. Ainda não há API HTTP de negócio:
 os casos de uso são exercitados pelos testes de integração (decisão no
-[ADR-002](docs/adr/ADR-002-persistencia-e-eventos-do-customer.md)).
+[ADR-002](docs/adr/ADR-002-eventos-com-registro-transacional.md)).
 
 > **Limitação explícita: a política de crédito está fora do escopo.** O
 > `creditline` aprova o limite com o valor **informado por quem chama** o caso
@@ -30,11 +31,17 @@ os casos de uso são exercitados pelos testes de integração (decisão no
 > decida quanto conceder. Detalhes e demais limitações no
 > [ADR-001](docs/adr/ADR-001-monolito-modular.md#limitações-conhecidas).
 
-> **Limitação explícita: o saldo devedor não se move nesta fase.** O disponível
-> é `limite total − saldo devedor − reservado`. O saldo nasce zerado e nada o
-> altera; a compra só reserva limite. Quem transforma reserva em saldo é o
-> `billing`, no fechamento de fatura (fase 3). Ver
-> [docs/modules/account.md](docs/modules/account.md).
+> **Limitação explícita: juros de rotativo e qualquer encargo estão fora da
+> v1.** A fatura é só a soma das compras do ciclo; não há taxa, multa, tarifa
+> nem regra de cobrança. O ciclo é identificado por (cliente, corte) informado
+> por quem chama: não há calendário de fechamento, agendamento nem vencimento.
+> Ver [docs/modules/billing.md](docs/modules/billing.md).
+
+> **Limitação explícita: não há regra de pagamento.** O `payment` só registra a
+> fatura a pagar a partir de `InvoiceClosed`. Nada reduz o saldo devedor nem
+> libera limite: o disponível é `limite total − saldo devedor − reservado`, e o
+> fechamento só move valor do reservado para o saldo. Ver
+> [docs/modules/payment.md](docs/modules/payment.md).
 
 ## O problema
 
@@ -72,6 +79,8 @@ pela API pública do módulo de destino:
 | `creditline` | `customer` | evento `CustomerRegistered` |
 | `account` | `creditline` | evento `CreditLimitApproved` |
 | `purchase` | `account` | porta síncrona `AccountLimits`, na mesma transação da compra |
+| `billing` | `account` | porta síncrona `AccountBilling`, na mesma transação do fechamento |
+| `payment` | `billing` | evento `InvoiceClosed` |
 
 Os demais declaram `allowedDependencies = {}`. A integração assíncrona é por
 eventos publicados com o
@@ -96,7 +105,8 @@ records e exceções dependentes do JDK
 - Não há, hoje, motivo explícito para microserviços (time separado, escala
   independente ou ciclo de deploy distinto). A decisão, com consequências boas
   e ruins, está no [ADR-001](docs/adr/ADR-001-monolito-modular.md); a stack, no
-  [ADR-000](docs/adr/ADR-000-stack.md).
+  [ADR-000](docs/adr/ADR-000-stack.md); o banco único com fronteira de dados
+  por módulo, no [ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md).
 
 ## Tecnologias
 
@@ -126,35 +136,38 @@ src/main/java/com/eriksonwilliam/revolvingcredit/
 ├── creditline/     concessão, revisão e vigência do limite de crédito
 ├── account/        conta rotativa: saldo devedor e limite disponível
 ├── purchase/       autorização e registro de compras contra o limite
-├── billing/        fechamento de ciclo, encargos e emissão de fatura
-├── payment/        recebimento e alocação de pagamentos
+├── billing/        fechamento da fatura do ciclo (sem encargos na v1)
+├── payment/        fatura a pagar (sem regra de pagamento na v1)
 ├── notification/   comunicação com o titular a partir de eventos
 └── shared/         módulo aberto: só tipos de valor puros (Money)
 ```
 
 Cada pacote tem um `package-info.java` com `@ApplicationModule`, que documenta
 a responsabilidade do módulo e fecha suas dependências. `customer`,
-`creditline`, `account` e `purchase` têm implementação, todos com a mesma
-estrutura hexagonal:
+`creditline`, `account`, `purchase`, `billing` e `payment` têm implementação,
+todos com a mesma estrutura hexagonal:
 
 ```
 <módulo>/
-├── <API pública>     evento (customer, creditline) ou porta e exceções (account)
+├── <API pública>     evento (customer, creditline, billing) ou portas e exceções (account)
 ├── domain/           agregado e objetos de valor, sem Spring
 ├── application/      casos de uso e portas
 └── infrastructure/   JDBC, listeners de eventos, configuração dos beans
 ```
 
 Detalhes em [customer](docs/modules/customer.md),
-[creditline](docs/modules/creditline.md), [account](docs/modules/account.md) e
-[purchase](docs/modules/purchase.md).
+[creditline](docs/modules/creditline.md), [account](docs/modules/account.md),
+[purchase](docs/modules/purchase.md), [billing](docs/modules/billing.md) e
+[payment](docs/modules/payment.md).
 
 Migrations ficam em `src/main/resources/db/migration/`, numa pasta por dono
-(`customer/`, `modulith/`, `creditline/`, `account/`, `purchase/`), com
-numeração global única: V1 linha de base, V2 `customer`, V3 registro de eventos,
-V4 `credit_line`, V5 `account` e `account_limit_reservation`, V6 `purchase`.
-Não há FK entre tabelas de módulos diferentes; a única FK existente é interna
-ao `account`.
+(`customer/`, `modulith/`, `creditline/`, `account/`, `purchase/`, `billing/`,
+`payment/`), com numeração global única: V1 linha de base, V2 `customer`, V3
+registro de eventos, V4 `credit_line`, V5 `account` e
+`account_limit_reservation`, V6 `purchase`, V7 faturamento no `account`, V8
+`invoice` e `invoice_line`, V9 `payable_invoice`. Não há FK entre tabelas de
+módulos diferentes; as únicas FKs são internas ao `account` e ao `billing`
+([ADR-003](docs/adr/ADR-003-banco-unico-com-fronteira-por-modulo.md)).
 
 ## Pré-requisitos
 
@@ -216,8 +229,10 @@ mvn verify                        # tudo, incluindo integração com Testcontain
 
 Testes unitários (Surefire, sem Spring e sem banco):
 
-- domínio de `customer`, `creditline`, `account` e `purchase`: objetos de
-  valor, invariantes dos agregados, registro dos eventos, disponível e reserva;
+- domínio de `customer`, `creditline`, `account`, `purchase`, `billing` e
+  `payment`: objetos de valor, invariantes dos agregados, registro dos eventos,
+  disponível, reserva, faturamento do ciclo (com propriedade sobre sequências
+  aleatórias de reservas e faturamentos) e fatura;
 - `MoneyTest`: escala 2, `HALF_EVEN`, igualdade, moeda ISO 4217 e propriedades
   da aritmética (elemento neutro, comutatividade, associatividade, inversa);
 - casos de uso com fakes escritos à mão para repositório, relógio e publicador;
@@ -228,7 +243,7 @@ Testes unitários (Surefire, sem Spring e sem banco):
 
 Testes de integração (Failsafe, PostgreSQL 18.7 via Testcontainers):
 
-- `DatabaseBootstrapIT`: migrations V1 a V6, toda tabela com dono declarado,
+- `DatabaseBootstrapIT`: migrations V1 a V9, toda tabela com dono declarado,
   nenhuma FK entre módulos, sessão em UTC e prontidão `UP`;
 - `CustomerPersistenceIT`: criação e consulta, unicidade de e-mail e documento,
   rejeição de dado inválido e constraints do banco;
@@ -244,10 +259,20 @@ Testes de integração (Failsafe, PostgreSQL 18.7 via Testcontainers):
 - `CreditLineModuleIT`: `@ApplicationModuleTest` do `creditline` sozinho, com
   `Scenario`;
 - `AccountModuleIT`: `@ApplicationModuleTest` do `account` sozinho: abertura
-  idempotente por evento, reserva pela porta pública, exigência de transação;
+  idempotente por evento, reserva e faturamento pelas portas públicas,
+  exigência de transação;
 - `PurchaseAuthorizationIT`: jornada real até a compra, recusas sem efeito
   colateral, reserva e compra na mesma transação;
-- `PurchaseConcurrencyIT`: threads reais disputando o mesmo limite.
+- `PurchaseConcurrencyIT`: threads reais disputando o mesmo limite;
+- `InvoiceClosingIT`: soma das compras do ciclo, fatura vazia, fechamento
+  repetido, cortes inválidos sem efeito, `InvoiceClosed` no registro com
+  rollback, falha do consumidor e reenvio;
+- `InvoiceClosingConcurrencyIT`: fechamentos simultâneos do mesmo ciclo,
+  compras disputando o lock com fechamentos e compra que espera o fechamento
+  indo para o ciclo seguinte;
+- `PaymentModuleIT`: `@ApplicationModuleTest` do `payment` sozinho: fatura a
+  pagar por evento, reentrega idempotente, evento inválido não grava nada;
+- `PaymentFlowIT`: jornada inteira, do cadastro à fatura a pagar.
 
 O `mvn verify` aplica o gate de cobertura de 100% de linhas e branches (JaCoCo,
 unitários e integração somados); o relatório fica em `target/site/jacoco/`.

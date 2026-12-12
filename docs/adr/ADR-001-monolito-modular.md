@@ -4,7 +4,7 @@
 - **Data:** 2026-12-11
 - **Fase:** 1 (`customer` + `creditline`)
 - **Relacionado:** [ADR-000](ADR-000-stack.md),
-  [ADR-002](ADR-002-persistencia-e-eventos-do-customer.md),
+  [ADR-002](ADR-002-eventos-com-registro-transacional.md),
   [ADR-004](ADR-004-money-objeto-de-valor.md),
   [módulo creditline](../modules/creditline.md),
   [Event Publication Registry](../modules/event-publication-registry.md)

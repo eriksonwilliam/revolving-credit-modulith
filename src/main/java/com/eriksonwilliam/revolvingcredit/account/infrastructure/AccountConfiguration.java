@@ -1,6 +1,7 @@
 package com.eriksonwilliam.revolvingcredit.account.infrastructure;
 
 import com.eriksonwilliam.revolvingcredit.account.application.AccountRepository;
+import com.eriksonwilliam.revolvingcredit.account.application.BillCycle;
 import com.eriksonwilliam.revolvingcredit.account.application.OpenAccount;
 import com.eriksonwilliam.revolvingcredit.account.application.ReserveLimit;
 import com.eriksonwilliam.revolvingcredit.account.domain.AccountId;
@@ -33,6 +34,12 @@ class AccountConfiguration {
     @Bean
     ReserveLimit reserveLimit(AccountRepository repository) {
         return new ReserveLimit(repository, CLOCK);
+    }
+
+    /** Exposto como {@code AccountBilling}, a porta publicada de faturamento. */
+    @Bean
+    BillCycle billCycle(AccountRepository repository) {
+        return new BillCycle(repository, CLOCK);
     }
 
     @Bean

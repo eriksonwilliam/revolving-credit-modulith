@@ -55,6 +55,15 @@ public class CloseInvoice {
      */
     @Transactional
     public Invoice execute(UUID customerId, Instant cycleEnd) {
+        return close(customerId, cycleEnd).invoice();
+    }
+
+    /**
+     * Igual a {@link #execute}, dizendo também se a fatura foi fechada agora ou
+     * devolvida por idempotência: quem mede faturas fechadas não conta a repetição.
+     */
+    @Transactional
+    public InvoiceClosing close(UUID customerId, Instant cycleEnd) {
         Objects.requireNonNull(customerId, "customerId");
         Objects.requireNonNull(cycleEnd, "cycleEnd");
         var now = clock.instant();
@@ -64,7 +73,7 @@ public class CloseInvoice {
 
         var id = ids.next();
         if (!repository.claimCycle(id, customerId, cycleEnd, now)) {
-            return repository.findByCycle(customerId, cycleEnd).orElseThrow();
+            return new InvoiceClosing(repository.findByCycle(customerId, cycleEnd).orElseThrow(), false);
         }
 
         var billed = bill(customerId, cycleEnd);
@@ -77,7 +86,7 @@ public class CloseInvoice {
 
         repository.complete(invoice);
         invoice.pullDomainEvents().forEach(events::publishEvent);
-        return invoice;
+        return new InvoiceClosing(invoice, true);
     }
 
     private BilledCycle bill(UUID customerId, Instant cycleEnd) {

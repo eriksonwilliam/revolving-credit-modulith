@@ -1,7 +1,15 @@
 package com.eriksonwilliam.revolvingcredit.creditline.infrastructure.web;
 
+import com.eriksonwilliam.revolvingcredit.BusinessOperation;
+import com.eriksonwilliam.revolvingcredit.BusinessOperation.Success;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimitCommand;
+import com.eriksonwilliam.revolvingcredit.creditline.application.ConcurrentCreditLineUpdateException;
+import com.eriksonwilliam.revolvingcredit.creditline.application.CreditLineNotFoundException;
+import com.eriksonwilliam.revolvingcredit.creditline.domain.CreditLineStateException;
+import com.eriksonwilliam.revolvingcredit.creditline.domain.InvalidCreditLineDataException;
+import com.eriksonwilliam.revolvingcredit.shared.InvalidMoneyException;
+import io.micrometer.observation.ObservationRegistry;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.UUID;
@@ -18,9 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 class CreditLimitController {
 
     private final ApproveCreditLimit approveCreditLimit;
+    private final ObservationRegistry observations;
 
-    CreditLimitController(ApproveCreditLimit approveCreditLimit) {
+    CreditLimitController(ApproveCreditLimit approveCreditLimit, ObservationRegistry observations) {
         this.approveCreditLimit = approveCreditLimit;
+        this.observations = observations;
     }
 
     record ApproveCreditLimitRequest(BigDecimal amount, String currency) {
@@ -37,8 +47,15 @@ class CreditLimitController {
     @PostMapping("/customers/{customerId}/credit-limit")
     CreditLimitApprovedResponse approve(@PathVariable UUID customerId,
             @RequestBody ApproveCreditLimitRequest request) {
-        var creditLineId = approveCreditLimit.execute(
-                new ApproveCreditLimitCommand(customerId, request.amount(), request.currency()));
+        var command = new ApproveCreditLimitCommand(customerId, request.amount(), request.currency());
+        var creditLineId = BusinessOperation.named(observations, "credit.limit.approvals", "credit limit approve")
+                .id("customer.id", customerId)
+                .invalidInput(InvalidMoneyException.class, InvalidCreditLineDataException.class)
+                .refusal(CreditLineNotFoundException.class, "credit_line_not_found")
+                .refusal(CreditLineStateException.class, "already_approved")
+                .refusal(ConcurrentCreditLineUpdateException.class, "concurrent_update")
+                .observe(() -> approveCreditLimit.execute(command),
+                        id -> Success.of("approved").withId("credit_line.id", id));
         return new CreditLimitApprovedResponse(creditLineId, customerId);
     }
 }

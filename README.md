@@ -19,11 +19,14 @@ testes.
 | 1 | `customer` (cadastro e evento `CustomerRegistered`) e `creditline` (linha pendente por evento, aprovação e evento `CreditLimitApproved`) | concluída |
 | 2 | `account` (conta aberta por `CreditLimitApproved`, reserva de limite com lock) e `purchase` (autorização e recusa sem efeito colateral) | concluída |
 | 3 | `billing` (fechamento da fatura do ciclo, reserva vira saldo devedor, evento `InvoiceClosed`) e consumidor mínimo no `payment` (fatura a pagar, idempotente) | concluída |
-| 4 | `payment` (pagamento total e parcial com chave de idempotência, libera limite, evento `PaymentApplied`), `notification` (registro auditável por evento) e API REST mínima com OpenAPI em `/docs` e erros `ProblemDetail` | em revisão |
+| 4 | `payment` (pagamento total e parcial com chave de idempotência, libera limite, evento `PaymentApplied`), `notification` (registro auditável por evento) e API REST mínima com OpenAPI em `/docs` e erros `ProblemDetail` | concluída |
+| 5 | observabilidade: health e metrics no actuator, traces Micrometer/OpenTelemetry na jornada, métricas de negócio, logs sem dado pessoal; diagramas de módulos do Documenter e C4 de contexto e contêineres | em revisão |
 
 A jornada inteira roda por HTTP: cadastro, aprovação de limite, compra,
 fechamento da fatura, pagamento e consulta da conta. Rotas, erros e
-idempotência em [docs/api.md](docs/api.md).
+idempotência em [docs/api.md](docs/api.md). Saúde, métricas, traces e logs em
+[docs/observability.md](docs/observability.md); arquitetura em C4 e diagramas
+de módulos em [docs/architecture/c4.md](docs/architecture/c4.md).
 
 > **Limitação explícita: a política de crédito está fora do escopo.** O
 > `creditline` aprova o limite com o valor **informado por quem chama** o caso
@@ -51,6 +54,12 @@ idempotência em [docs/api.md](docs/api.md).
 > **Limitação explícita: pagamento sem saldo credor.** Pagamento acima do saldo
 > da fatura é recusado; não há vencimento, pagamento mínimo nem alocação entre
 > faturas. Ver [docs/modules/payment.md](docs/modules/payment.md).
+
+> **Limitação explícita: sem coletor de traces.** Os traces só saem do
+> processo quando `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` é configurado; o compose
+> não sobe coletor nem visualizador. A amostragem padrão de 100% serve ao uso
+> local, e produção pediria menos. Ver
+> [docs/observability.md](docs/observability.md).
 
 > **Pendências com destino na issue #12:** nova tentativa automática para
 > falha transitória de consumidor de evento (hoje a publicação fica `FAILED`
@@ -137,6 +146,7 @@ records e exceções dependentes do JDK
 | JUnit Jupiter | 6.1.3 (gerenciado pelo Boot) | Testes |
 | Testcontainers | 2.0.5 (gerenciado pelo Boot) | PostgreSQL real nos testes de integração |
 | springdoc-openapi | 3.2.1 | Contrato OpenAPI em `/v3/api-docs` e Swagger UI em `/docs` |
+| Micrometer Tracing + OpenTelemetry | gerenciados pelo Boot | Traces da jornada, exportação OTLP opcional |
 | JaCoCo | 0.8.16 | Gate de cobertura (linha e branch em 100%) |
 | Docker Compose | v2+ | Ambiente local |
 | GitHub Actions | — | Integração contínua |

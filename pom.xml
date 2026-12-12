@@ -65,6 +65,16 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
         <dependency>
+            <!-- Micrometer Tracing com a ponte OpenTelemetry e o exportador OTLP (fase 5). -->
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Spans por entrada de módulo e contadores de evento; sem o endpoint /actuator/modulith. -->
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-observability-core</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
@@ -90,6 +100,18 @@
         <dependency>
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- Documenter: diagramas dos módulos em docs/architecture/. -->
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-docs</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- InMemorySpanExporter: os testes leem os spans sem coletor externo. -->
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-sdk-testing</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -161,6 +183,31 @@
                             <goal>integration-test</goal>
                             <goal>verify</goal>
                         </goals>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/TracingJourneyIT.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <!--
+                        JVM própria para o teste de trace entre módulos. O Spring Modulith
+                        guarda o interceptor de observação de cada módulo num cache estático
+                        por identificador: com vários contextos na mesma JVM, o módulo fica
+                        preso ao ObservationRegistry do primeiro contexto que o observou, e o
+                        span dele não aparece no contexto da API. Em produção há um contexto só.
+                    -->
+                    <execution>
+                        <id>isolated-tracing-it</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/TracingJourneyIT.java</include>
+                            </includes>
+                            <summaryFile>${project.build.directory}/failsafe-reports/failsafe-summary-tracing.xml</summaryFile>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

@@ -34,7 +34,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 class CreditLineEventFlowIT extends CreditLineIntegrationTest {
 
     private static final String DO_CREDITLINE = "listener_id like '%CustomerRegisteredListener%'";
-    private static final String DA_APROVACAO = "event_type = '" + CreditLimitApproved.class.getName() + "'";
+    // CreditLimitApproved tem um consumidor por listener (account e ApprovedLimitProbe);
+    // estes testes observam a publicação do consumidor simulado.
+    private static final String DA_APROVACAO = "event_type = '" + CreditLimitApproved.class.getName() + "'"
+            + " and listener_id like '%ApprovedLimitProbe%'";
 
     @Autowired
     private CreateCustomer createCustomer;

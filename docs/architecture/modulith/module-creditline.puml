@@ -1,0 +1,32 @@
+@startuml
+title <size:24>Credit Line</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("RevolvingCreditApplication_boundary", "RevolvingCreditApplication", $tags="") {
+  Container_Boundary("RevolvingCreditApplication.RevolvingCreditApplication_boundary", "RevolvingCreditApplication", $tags="") {
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.CreditLine, "Credit Line", $techn="Module", $descr="", $tags="", $link="")
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.Customer, "Customer", $techn="Module", $descr="", $tags="", $link="")
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.Shared, "Shared", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.CreditLine, RevolvingCreditApplication.RevolvingCreditApplication.Customer, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.CreditLine, RevolvingCreditApplication.RevolvingCreditApplication.Shared, "depends on", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

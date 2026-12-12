@@ -91,6 +91,17 @@ class CloseInvoiceTest {
     }
 
     @Test
+    void closeDizSeAFaturaFoiFechadaAgoraOuDevolvidaPorIdempotencia() {
+        var primeira = closeInvoice.close(CLIENTE, CORTE);
+        var segunda = closeInvoice.close(CLIENTE, CORTE);
+
+        assertThat(primeira.created()).isTrue();
+        assertThat(segunda.created()).isFalse();
+        assertThat(segunda.invoice()).isEqualTo(primeira.invoice());
+        assertThat(publicados).hasSize(1);
+    }
+
+    @Test
     void corteNoFuturoEhRecusadoSemEfeito() {
         assertThatThrownBy(() -> closeInvoice.execute(CLIENTE, AGORA.plusNanos(1_000)))
                 .isInstanceOfSatisfying(InvoiceClosingRefusedException.class,

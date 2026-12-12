@@ -97,6 +97,18 @@ jobs:
       - name: API publicada só em 127.0.0.1
         run: docker compose port app 8080 | grep -qx '127.0.0.1:8080'
 
+      - name: Actuator só com health e metrics
+        run: |
+          for endpoint in env beans heapdump loggers prometheus modulith; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/actuator/$endpoint")
+            [ "$status" = "404" ] || { echo "/actuator/$endpoint respondeu $status"; exit 1; }
+          done
+
+      - name: Métrica de negócio registrou a compra da jornada
+        run: |
+          curl -fsS 'http://localhost:8080/actuator/metrics/credit.purchases?tag=outcome:authorized' \
+            | grep -q '"statistic":"COUNT","value":[1-9]'
+
       - name: Logs da aplicação em caso de falha
         if: failure()
         run: docker compose logs app

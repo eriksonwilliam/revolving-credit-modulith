@@ -1,6 +1,15 @@
 package com.eriksonwilliam.revolvingcredit.payment.infrastructure.web;
 
+import com.eriksonwilliam.revolvingcredit.BusinessOperation;
+import com.eriksonwilliam.revolvingcredit.BusinessOperation.Success;
 import com.eriksonwilliam.revolvingcredit.payment.application.FindPayableInvoice;
+import com.eriksonwilliam.revolvingcredit.payment.application.PayableInvoiceNotFoundException;
+import com.eriksonwilliam.revolvingcredit.payment.application.PaymentKeyConflictException;
+import com.eriksonwilliam.revolvingcredit.payment.domain.InvalidPayableInvoiceException;
+import com.eriksonwilliam.revolvingcredit.payment.domain.PaymentExceedsInvoiceBalanceException;
+import com.eriksonwilliam.revolvingcredit.shared.CurrencyMismatchException;
+import com.eriksonwilliam.revolvingcredit.shared.InvalidMoneyException;
+import io.micrometer.observation.ObservationRegistry;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayInvoiceCommand;
 import com.eriksonwilliam.revolvingcredit.payment.application.PaymentResult;
@@ -33,10 +42,13 @@ class PaymentController {
 
     private final PayInvoice payInvoice;
     private final FindPayableInvoice findPayableInvoice;
+    private final ObservationRegistry observations;
 
-    PaymentController(PayInvoice payInvoice, FindPayableInvoice findPayableInvoice) {
+    PaymentController(PayInvoice payInvoice, FindPayableInvoice findPayableInvoice,
+            ObservationRegistry observations) {
         this.payInvoice = payInvoice;
         this.findPayableInvoice = findPayableInvoice;
+        this.observations = observations;
     }
 
     record PayInvoiceRequest(UUID invoiceId, BigDecimal amount, String currency) {
@@ -71,8 +83,19 @@ class PaymentController {
     @PostMapping("/payments")
     ResponseEntity<PaymentResponse> pay(@RequestHeader(IDEMPOTENCY_KEY) UUID idempotencyKey,
             @RequestBody PayInvoiceRequest request) {
-        var result = payInvoice.execute(
-                new PayInvoiceCommand(idempotencyKey, request.invoiceId(), request.amount(), request.currency()));
+        var command = new PayInvoiceCommand(idempotencyKey, request.invoiceId(), request.amount(), request.currency());
+        // A repetição com a mesma chave é "replayed": duplicado reconhecido, sem nova baixa.
+        var result = BusinessOperation.named(observations, "credit.payments", "payment apply")
+                .id("invoice.id", request.invoiceId())
+                .id("idempotency_key", idempotencyKey)
+                .invalidInput(InvalidMoneyException.class, InvalidPayableInvoiceException.class)
+                .refusal(PaymentKeyConflictException.class, "key_conflict")
+                .refusal(PayableInvoiceNotFoundException.class, "invoice_not_found")
+                .refusal(PaymentExceedsInvoiceBalanceException.class, "exceeds_invoice_balance")
+                .refusal(CurrencyMismatchException.class, "currency_mismatch")
+                .observe(() -> payInvoice.execute(command),
+                        paid -> Success.of(paid.replayed() ? "replayed" : "applied")
+                                .withId("payment.id", paid.paymentId()));
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
                 .body(PaymentResponse.of(result));
     }

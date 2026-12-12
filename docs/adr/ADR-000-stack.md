@@ -54,12 +54,19 @@ direto de `com.eriksonwilliam.revolvingcredit`, anotado com
 | `spring-boot-starter-flyway` + `flyway-database-postgresql` | migrations; no Flyway 10+ o suporte a PostgreSQL é um módulo separado |
 | `postgresql` (runtime) | driver JDBC |
 | `springdoc-openapi-starter-webmvc-ui` 3.2.1 (fase 4) | contrato OpenAPI e Swagger UI em `/docs`, pedidos pela issue #5; a 3.2.1 é compilada sobre o Spring Boot 4.2.0. A alternativa sem dependência, `openapi.json` escrito à mão, ficaria fora de sincronia com os controllers a cada mudança |
+| `spring-boot-starter-opentelemetry` (fase 5) | tracing com Micrometer e OpenTelemetry pedido pela issue #6, com exportador OTLP criado só quando há endpoint no ambiente. Escrever propagação de contexto, spans e exportação à mão reproduziria o que o Boot já integra ao Micrometer |
+| `spring-modulith-observability-core` (fase 5) | um span por entrada em módulo e a propagação do trace para os listeners assíncronos. Sem ele, cada adaptador e cada listener teria que abrir e propagar o span à mão. Fica de fora o `spring-modulith-starter-insight`, que exporia o endpoint `modulith` no actuator |
 
 Ficaram de fora nesta fase, por não terem uso ainda: Spring Data JPA/JDBC,
 registro de publicação de eventos do Modulith (`spring-modulith-starter-jdbc`),
 validação, segurança e OpenAPI. Cada uma entra com a fase que precisar dela.
 O registro de eventos entrou na fase 1 e o springdoc na fase 4; validação por
 anotação e segurança continuam fora (segurança: issue #12).
+
+Dependências só de teste da fase 5: `spring-modulith-docs`, o Documenter que gera
+os diagramas de módulos conferidos por `ArchitectureDocumentationTests`, e
+`opentelemetry-sdk-testing`, o exportador em memória que permite aos testes ler
+os spans produzidos.
 
 ## Compatibilidade entre versões (evidências)
 

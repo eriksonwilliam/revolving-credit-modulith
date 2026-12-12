@@ -1,6 +1,10 @@
 package com.eriksonwilliam.revolvingcredit.billing.infrastructure.web;
 
+import com.eriksonwilliam.revolvingcredit.BusinessOperation;
+import com.eriksonwilliam.revolvingcredit.BusinessOperation.Success;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
+import com.eriksonwilliam.revolvingcredit.billing.application.InvoiceClosingRefusedException;
+import io.micrometer.observation.ObservationRegistry;
 import com.eriksonwilliam.revolvingcredit.billing.domain.Invoice;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 class InvoiceController {
 
     private final CloseInvoice closeInvoice;
+    private final ObservationRegistry observations;
 
-    InvoiceController(CloseInvoice closeInvoice) {
+    InvoiceController(CloseInvoice closeInvoice, ObservationRegistry observations) {
         this.closeInvoice = closeInvoice;
+        this.observations = observations;
     }
 
     record CloseInvoiceRequest(UUID customerId, Instant cycleEnd) {
@@ -45,6 +51,13 @@ class InvoiceController {
 
     @PostMapping
     InvoiceResponse close(@RequestBody CloseInvoiceRequest request) {
-        return InvoiceResponse.of(closeInvoice.execute(request.customerId(), request.cycleEnd()));
+        // Fechamento repetido do mesmo ciclo é "already_closed": não conta como fatura fechada.
+        var closing = BusinessOperation.named(observations, "credit.invoice.closings", "invoice close")
+                .id("customer.id", request.customerId())
+                .refusal(InvoiceClosingRefusedException.class, InvoiceClosingRefusedException::reason)
+                .observe(() -> closeInvoice.close(request.customerId(), request.cycleEnd()),
+                        result -> Success.of(result.created() ? "closed" : "already_closed")
+                                .withId("invoice.id", result.invoice().id().value()));
+        return InvoiceResponse.of(closing.invoice());
     }
 }

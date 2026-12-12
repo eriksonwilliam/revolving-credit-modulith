@@ -1,0 +1,35 @@
+@startuml
+title <size:24>Notification</size>
+
+set separator none
+top to bottom direction
+
+<style>
+  root {
+    BackgroundColor: #ffffff
+    FontColor: #444444
+  }
+</style>
+
+!include <C4/C4>
+!include <C4/C4_Context>
+!include <C4/C4_Component>
+
+System_Boundary("RevolvingCreditApplication_boundary", "RevolvingCreditApplication", $tags="") {
+  Container_Boundary("RevolvingCreditApplication.RevolvingCreditApplication_boundary", "RevolvingCreditApplication", $tags="") {
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.Billing, "Billing", $techn="Module", $descr="", $tags="", $link="")
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.CreditLine, "Credit Line", $techn="Module", $descr="", $tags="", $link="")
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.Notification, "Notification", $techn="Module", $descr="", $tags="", $link="")
+    Component(RevolvingCreditApplication.RevolvingCreditApplication.Payment, "Payment", $techn="Module", $descr="", $tags="", $link="")
+  }
+
+}
+
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.CreditLine, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.Payment, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "listens to", $techn="", $tags="", $link="")
+
+SHOW_LEGEND(true)
+hide stereotypes
+@enduml

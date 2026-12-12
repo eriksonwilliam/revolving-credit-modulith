@@ -117,6 +117,9 @@ integração contra PostgreSQL real. Expor HTTP agora exigiria também OpenAPI e
 `/docs` (padrão do projeto) e mapeamento de erros na borda — escopo maior que o
 pedido. Entra numa etapa própria.
 
+Atualização (fase 4): a API HTTP entrou com a issue #5, com OpenAPI em `/docs`
+e erros em `ProblemDetail`. Ver [docs/api.md](../api.md).
+
 ### 5. Migrations numa pasta por dono, numeração global
 
 `db/migration/customer/V2__...` e `db/migration/modulith/V3__...`. O Flyway

@@ -26,7 +26,8 @@ payment/
 │                         portas PayableInvoiceRepository, InvoicePaymentRepository,
 │                         RejectedEventRepository, PaymentIdGenerator; erros tipados
 │                         PayableInvoiceNotFoundException, PaymentKeyConflictException
-└── infrastructure/       adapters JDBC, InvoiceClosedListener, configuração
+└── infrastructure/       adapters JDBC, InvoiceClosedListener, configuração;
+                          web/ com PaymentController e PaymentErrorHandler
 ```
 
 O `payment` só conhece a API raiz do `account` (`AccountPayments`,
@@ -113,6 +114,14 @@ uma, `git diff` vazio):
    `PaymentExceedsInvoiceBalanceException`, porque a repetição tentou baixar de
    novo, e `mesmaChaveComOutrosDadosEhRecusadaSemEfeito` falhou porque o
    conflito deixou de ser detectado.
+
+## HTTP
+
+`POST /payments` com o cabeçalho `Idempotency-Key` (201 pagamento novo, 200
+repetição) e `GET /payable-invoices/{invoiceId}`, que usa `FindPayableInvoice`
+e lê a fatura **sem lock**. Erros: 400 entrada inválida, 404 fatura
+inexistente, 409 chave com outros dados, 422 acima do saldo ou outra moeda. Ver
+[API](../api.md).
 
 ## Registro da fatura a pagar
 

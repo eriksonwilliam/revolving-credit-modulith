@@ -130,6 +130,12 @@ void applyPayment(BalancePayment payment);   // paymentId, customerId, Money
   chave primária (migration V10): o mesmo pagamento nunca é aplicado duas vezes,
   mesmo que quem chama erre (`pagamentoPelaPortaPublicaBaixaOSaldoELiberaLimite`).
 
+## Consulta HTTP
+
+`GET /accounts/{customerId}` (fase 4) usa `FindAccount`, que lê a conta **sem
+lock** (`findByCustomerId`): a consulta não espera nem bloqueia reservas,
+faturamentos e pagamentos. Conta inexistente: 404. Ver [API](../api.md).
+
 ## Concorrência: lock pessimista
 
 A reserva lê a conta com `SELECT ... FOR UPDATE`. Uma segunda reserva da mesma

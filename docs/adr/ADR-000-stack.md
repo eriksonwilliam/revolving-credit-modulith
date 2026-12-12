@@ -53,10 +53,13 @@ direto de `com.eriksonwilliam.revolvingcredit`, anotado com
 | `spring-boot-starter-jdbc` | `DataSource` com pool Hikari; nenhum ORM é adotado antes de existir uma entidade |
 | `spring-boot-starter-flyway` + `flyway-database-postgresql` | migrations; no Flyway 10+ o suporte a PostgreSQL é um módulo separado |
 | `postgresql` (runtime) | driver JDBC |
+| `springdoc-openapi-starter-webmvc-ui` 3.2.1 (fase 4) | contrato OpenAPI e Swagger UI em `/docs`, pedidos pela issue #5; a 3.2.1 é compilada sobre o Spring Boot 4.2.0. A alternativa sem dependência, `openapi.json` escrito à mão, ficaria fora de sincronia com os controllers a cada mudança |
 
 Ficaram de fora nesta fase, por não terem uso ainda: Spring Data JPA/JDBC,
 registro de publicação de eventos do Modulith (`spring-modulith-starter-jdbc`),
 validação, segurança e OpenAPI. Cada uma entra com a fase que precisar dela.
+O registro de eventos entrou na fase 1 e o springdoc na fase 4; validação por
+anotação e segurança continuam fora (segurança: issue #12).
 
 ## Compatibilidade entre versões (evidências)
 

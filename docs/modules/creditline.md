@@ -73,7 +73,7 @@ moeda só em três letras maiúsculas e existente no ISO 4217. Erros:
 | `OpenCreditLine` (chamado pelo listener) | `customerId` | `true` se abriu, `false` se já existia | — |
 | `ApproveCreditLimit` | `ApproveCreditLimitCommand(customerId, amount, currency)` | id da linha | `InvalidMoneyException`, `CreditLineNotFoundException`, `CreditLineStateException`, `InvalidCreditLineDataException`, `ConcurrentCreditLineUpdateException` |
 
-Não há API HTTP nesta fase.
+HTTP desde a fase 4: `POST /customers/{customerId}/credit-limit` (ver [API](../api.md)).
 
 ## Persistência — migration V4
 
@@ -128,4 +128,4 @@ por `falhaDoConsumidorMantemAAprovacaoEPermiteReenvio`.
 
 Ver [ADR-001 — Limitações conhecidas](../adr/ADR-001-monolito-modular.md#limitações-conhecidas).
 Em resumo: sem política de crédito, sem revisão de limite, sem reação à
-inativação do cliente, sem API HTTP.
+inativação do cliente; API HTTP sem autenticação (issue #12).

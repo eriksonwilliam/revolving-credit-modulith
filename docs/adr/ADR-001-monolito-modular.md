@@ -161,8 +161,9 @@ evento para broker.
   para `APPROVED` uma única vez.
 - **Sem reação à inativação do cliente**: o `customer` não publica evento de
   inativação, então o `creditline` não sabe dela.
-- **Sem API HTTP**: os casos de uso são exercitados pelos testes de integração,
-  como no `customer` (ADR-002).
+- **API HTTP sem autenticação** (fase 4): publicada só em `127.0.0.1` no
+  compose; autenticação e autorização por dono da conta na issue #12. Ver
+  [docs/api.md](../api.md).
 - Limitações de `Money` (escala fixa, sem câmbio): ver ADR-004.
 - **Sem retry automático** de publicações `FAILED` durante a execução; só no
   reinício ou por `FailedEventPublications.resubmit`.

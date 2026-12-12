@@ -5,12 +5,20 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.eriksonwilliam.revolvingcredit.account.AccountLimits;
+import com.eriksonwilliam.revolvingcredit.account.AccountNotFoundException;
+import com.eriksonwilliam.revolvingcredit.account.InsufficientAvailableLimitException;
+import com.eriksonwilliam.revolvingcredit.account.LimitReservation;
+import com.eriksonwilliam.revolvingcredit.account.application.ReserveLimit;
+import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
 import com.eriksonwilliam.revolvingcredit.creditline.domain.CreditLine;
 import com.eriksonwilliam.revolvingcredit.customer.CustomerRegistered;
 import com.eriksonwilliam.revolvingcredit.customer.application.CreateCustomer;
 import com.eriksonwilliam.revolvingcredit.customer.domain.Customer;
+import com.eriksonwilliam.revolvingcredit.purchase.application.AuthorizePurchase;
+import com.eriksonwilliam.revolvingcredit.purchase.domain.Purchase;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -21,6 +29,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.modulith.core.ApplicationModule;
 import org.springframework.modulith.core.ApplicationModules;
 
@@ -39,8 +49,8 @@ class ModularityTests {
     private static final Map<String, Set<String>> DEPENDENCIAS_ESPERADAS = Map.of(
             "customer", Set.of(),
             "creditline", Set.of("customer", "shared"),
-            "account", Set.of(),
-            "purchase", Set.of(),
+            "account", Set.of("creditline", "shared"),
+            "purchase", Set.of("account", "shared"),
             "billing", Set.of(),
             "payment", Set.of(),
             "notification", Set.of(),
@@ -93,32 +103,56 @@ class ModularityTests {
     }
 
     @Test
-    void dominioDoCustomerNaoDependeDeFrameworkNemDeInfraestrutura() {
-        classes().that().resideInAPackage(BASE + ".customer.domain..")
+    void accountPublicaSoAPortaDeReservaComoApi() {
+        var account = modules.getModuleByName("account").orElseThrow();
+
+        assertThat(account.isExposed(AccountLimits.class)).isTrue();
+        assertThat(account.isExposed(LimitReservation.class)).isTrue();
+        assertThat(account.isExposed(InsufficientAvailableLimitException.class)).isTrue();
+        assertThat(account.isExposed(AccountNotFoundException.class)).isTrue();
+        assertThat(account.isExposed(Account.class)).isFalse();
+        assertThat(account.isExposed(ReserveLimit.class)).isFalse();
+    }
+
+    @Test
+    void purchaseNaoPublicaApi() {
+        var purchase = modules.getModuleByName("purchase").orElseThrow();
+
+        assertThat(purchase.isExposed(Purchase.class)).isFalse();
+        assertThat(purchase.isExposed(AuthorizePurchase.class)).isFalse();
+    }
+
+    /** O domínio só conhece o JDK, o próprio módulo (inclusive sua API) e os tipos de valor do shared. */
+    @ParameterizedTest
+    @ValueSource(strings = {"customer", "creditline", "account", "purchase"})
+    void dominioNaoDependeDeFrameworkNemDeOutroModulo(String modulo) {
+        classes().that().resideInAPackage(BASE + "." + modulo + ".domain..")
                 .should().onlyDependOnClassesThat().resideInAnyPackage(
-                        "java..", BASE + ".customer", BASE + ".customer.domain..")
+                        "java..", BASE + "." + modulo, BASE + "." + modulo + ".domain..", BASE + ".shared")
+                .check(PRODUCAO);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"customer", "creditline", "account", "purchase"})
+    void aplicacaoNaoConheceAInfraestrutura(String modulo) {
+        noClasses().that().resideInAPackage(BASE + "." + modulo + ".application..")
+                .should().dependOnClassesThat().resideInAPackage(BASE + "." + modulo + ".infrastructure..")
                 .check(PRODUCAO);
     }
 
     @Test
-    void dominioDoCreditlineNaoDependeDeFrameworkNemDeInfraestrutura() {
-        classes().that().resideInAPackage(BASE + ".creditline.domain..")
-                .should().onlyDependOnClassesThat().resideInAnyPackage(
-                        "java..", BASE + ".creditline", BASE + ".creditline.domain..", BASE + ".shared")
+    void soOAdapterDeEntradaDoAccountConheceOCreditline() {
+        noClasses().that().resideInAnyPackage(
+                        BASE + ".account", BASE + ".account.domain..", BASE + ".account.application..")
+                .should().dependOnClassesThat().resideInAPackage(BASE + ".creditline..")
                 .check(PRODUCAO);
     }
 
     @Test
-    void aplicacaoDoCustomerNaoConheceAInfraestrutura() {
-        noClasses().that().resideInAPackage(BASE + ".customer.application..")
-                .should().dependOnClassesThat().resideInAPackage(BASE + ".customer.infrastructure..")
-                .check(PRODUCAO);
-    }
-
-    @Test
-    void aplicacaoDoCreditlineNaoConheceAInfraestrutura() {
-        noClasses().that().resideInAPackage(BASE + ".creditline.application..")
-                .should().dependOnClassesThat().resideInAPackage(BASE + ".creditline.infrastructure..")
+    void purchaseSoConheceAApiRaizDoAccount() {
+        noClasses().that().resideInAPackage(BASE + ".purchase..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        BASE + ".account.domain..", BASE + ".account.application..", BASE + ".account.infrastructure..")
                 .check(PRODUCAO);
     }
 

@@ -183,6 +183,31 @@
                             <goal>integration-test</goal>
                             <goal>verify</goal>
                         </goals>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/TracingJourneyIT.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <!--
+                        JVM própria para o teste de trace entre módulos. O Spring Modulith
+                        guarda o interceptor de observação de cada módulo num cache estático
+                        por identificador: com vários contextos na mesma JVM, o módulo fica
+                        preso ao ObservationRegistry do primeiro contexto que o observou, e o
+                        span dele não aparece no contexto da API. Em produção há um contexto só.
+                    -->
+                    <execution>
+                        <id>isolated-tracing-it</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/TracingJourneyIT.java</include>
+                            </includes>
+                            <summaryFile>${project.build.directory}/failsafe-reports/failsafe-summary-tracing.xml</summaryFile>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

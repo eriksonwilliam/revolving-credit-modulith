@@ -12,7 +12,14 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.SpanData;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, ApiIntegrationTest.FailingEndpoint.class})
+@ExtendWith(OutputCaptureExtension.class)
 @ActiveProfiles("test")
 abstract class ApiIntegrationTest {
 
@@ -47,6 +55,12 @@ abstract class ApiIntegrationTest {
         @Bean
         FailingController failingController() {
             return new FailingController();
+        }
+
+        /** Recebe os spans no lugar de um coletor; o Boot o junta aos exportadores. */
+        @Bean
+        InMemorySpanExporter inMemorySpanExporter() {
+            return InMemorySpanExporter.create();
         }
     }
 
@@ -74,6 +88,24 @@ abstract class ApiIntegrationTest {
 
     @Autowired
     protected JdbcClient jdbc;
+
+    @Autowired
+    private InMemorySpanExporter spanExporter;
+
+    @Autowired
+    private SdkTracerProvider tracerProvider;
+
+    /** Esvazia o exportador: cada teste lê só os spans que produziu. */
+    protected void limparSpans() {
+        tracerProvider.forceFlush().join(10, TimeUnit.SECONDS);
+        spanExporter.reset();
+    }
+
+    /** Spans terminados até agora; os listeners assíncronos podem ainda estar rodando. */
+    protected List<SpanData> spans() {
+        tracerProvider.forceFlush().join(10, TimeUnit.SECONDS);
+        return spanExporter.getFinishedSpanItems();
+    }
 
     protected Resposta get(String caminho) {
         return enviar(HttpRequest.newBuilder(uri(caminho)).GET());

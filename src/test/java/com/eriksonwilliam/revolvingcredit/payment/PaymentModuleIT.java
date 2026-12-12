@@ -17,7 +17,11 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -37,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ApplicationModuleTest
 @Import({TestcontainersConfiguration.class, PaymentModuleIT.AccountStub.class})
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentModuleIT {
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -58,6 +63,13 @@ class PaymentModuleIT {
 
     @Autowired
     private JsonMapper json;
+
+    @Autowired
+    private MeterRegistry meters;
+
+    private double recusasContadas() {
+        return meters.get("credit.events.rejected").tag("event_type", "InvoiceClosed").counter().count();
+    }
 
     private static InvoiceClosed fechamento(String total, int versao) {
         var corte = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -93,6 +105,7 @@ class PaymentModuleIT {
     @Test
     void invoiceClosedRegistraAFaturaAPagar(Scenario scenario) {
         var evento = fechamento("400.00", 1);
+        var antes = recusasContadas();
 
         scenario.publish(evento)
                 .andWaitForStateChange(() -> aPagar(evento.invoiceId()))
@@ -104,6 +117,7 @@ class PaymentModuleIT {
                     assertThat(registro.get("purchase_count")).isEqualTo(2);
                     assertThat(((Timestamp) registro.get("closed_at")).toInstant()).isEqualTo(evento.occurredAt());
                 });
+        assertThat(recusasContadas()).isEqualTo(antes);
     }
 
     @Test
@@ -163,8 +177,9 @@ class PaymentModuleIT {
     }
 
     @Test
-    void reentregaDeEventoInvalidoNaoDuplicaARecusa(Scenario scenario) {
+    void reentregaDeEventoInvalidoNaoDuplicaARecusa(Scenario scenario, CapturedOutput saida) {
         var evento = fechamento("400.00", 2);
+        var antes = recusasContadas();
 
         scenario.publish(evento).andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 1));
         scenario.publish(evento)
@@ -173,6 +188,13 @@ class PaymentModuleIT {
 
         assertThat(jdbc.sql("select count(*) from payment_rejected_event where source_id = :fatura")
                 .param("fatura", evento.invoiceId()).query(Long.class).single()).isEqualTo(1);
+        // O registro de auditoria não duplica; o contador conta entregas, inclusive a reentrega.
+        assertThat(recusasContadas()).isEqualTo(antes + 2);
+        assertThat(meters.get("credit.events.rejected").counter().getId().getBaseUnit()).isEqualTo("events");
+        assertThat(saida.getAll().lines().filter(linha -> linha.contains(evento.invoiceId().toString())))
+                .hasSize(2).allSatisfy(linha -> assertThat(linha).contains(" WARN ")
+                        .contains("Evento InvoiceClosed recusado e registrado para auditoria: invoiceId="
+                                + evento.invoiceId() + ", version=2"));
     }
 
     /**

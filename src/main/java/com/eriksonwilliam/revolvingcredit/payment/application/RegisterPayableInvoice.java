@@ -29,7 +29,7 @@ public class RegisterPayableInvoice {
     /** Única versão de {@code InvoiceClosed} que este módulo sabe interpretar. */
     static final int SUPPORTED_EVENT_VERSION = 1;
 
-    static final String EVENT_TYPE = "InvoiceClosed";
+    public static final String EVENT_TYPE = "InvoiceClosed";
 
     private final PayableInvoiceRepository repository;
     private final RejectedEventRepository rejections;

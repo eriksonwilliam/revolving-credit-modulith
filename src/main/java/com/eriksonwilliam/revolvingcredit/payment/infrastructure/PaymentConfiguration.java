@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -56,7 +57,8 @@ class PaymentConfiguration {
     }
 
     @Bean
-    InvoiceClosedListener invoiceClosedListener(RegisterPayableInvoice registerPayableInvoice) {
-        return new InvoiceClosedListener(registerPayableInvoice);
+    InvoiceClosedListener invoiceClosedListener(RegisterPayableInvoice registerPayableInvoice,
+            MeterRegistry meters) {
+        return new InvoiceClosedListener(registerPayableInvoice, meters);
     }
 }

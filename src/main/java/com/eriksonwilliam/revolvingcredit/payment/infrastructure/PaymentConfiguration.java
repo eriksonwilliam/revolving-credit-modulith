@@ -1,6 +1,7 @@
 package com.eriksonwilliam.revolvingcredit.payment.infrastructure;
 
 import com.eriksonwilliam.revolvingcredit.account.AccountPayments;
+import com.eriksonwilliam.revolvingcredit.payment.application.FindPayableInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.InvoicePaymentRepository;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayableInvoiceRepository;
@@ -47,6 +48,11 @@ class PaymentConfiguration {
     PayInvoice payInvoice(InvoicePaymentRepository payments, PayableInvoiceRepository invoices,
             AccountPayments accountPayments, ApplicationEventPublisher events) {
         return new PayInvoice(payments, invoices, UUID::randomUUID, accountPayments, events, CLOCK);
+    }
+
+    @Bean
+    FindPayableInvoice findPayableInvoice(PayableInvoiceRepository repository) {
+        return new FindPayableInvoice(repository);
     }
 
     @Bean

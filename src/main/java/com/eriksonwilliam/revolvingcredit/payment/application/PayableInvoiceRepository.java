@@ -21,6 +21,9 @@ public interface PayableInvoiceRepository {
      */
     Optional<PayableInvoice> lockById(UUID invoiceId);
 
+    /** Lê a fatura a pagar sem bloqueá-la; só para consulta. */
+    Optional<PayableInvoice> findById(UUID invoiceId);
+
     /** Grava o valor pago de uma fatura lida com {@link #lockById}. */
     void update(PayableInvoice invoice);
 }

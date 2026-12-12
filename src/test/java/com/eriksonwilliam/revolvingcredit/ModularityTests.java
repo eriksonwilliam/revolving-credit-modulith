@@ -270,6 +270,16 @@ class ModularityTests {
                 .check(PRODUCAO);
     }
 
+    /** O pacote raiz guarda só o que é de todos: aplicação, OpenAPI e erros do framework. */
+    @Test
+    void pacoteRaizNaoConheceNenhumModulo() {
+        var modulos = DEPENDENCIAS_ESPERADAS.keySet().stream().map(modulo -> BASE + "." + modulo + "..")
+                .toArray(String[]::new);
+        noClasses().that().resideInAPackage(BASE)
+                .should().dependOnClassesThat().resideInAnyPackage(modulos)
+                .check(PRODUCAO);
+    }
+
     @Test
     void sharedNaoTemSubpacotes() {
         classes().that().resideInAPackage(BASE + ".shared..")

@@ -24,6 +24,13 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 class JdbcAccountRepository implements AccountRepository {
 
+    private static final String SELECT_BY_CUSTOMER = """
+            select id, customer_id, credit_line_id, currency, total_limit, outstanding_balance,
+                   reserved_amount, created_at, updated_at, last_billed_cycle_end
+            from account
+            where customer_id = :customerId
+            """;
+
     private final JdbcClient jdbc;
 
     JdbcAccountRepository(JdbcClient jdbc) {
@@ -57,13 +64,15 @@ class JdbcAccountRepository implements AccountRepository {
 
     @Override
     public Optional<Account> lockByCustomerId(UUID customerId) {
-        return jdbc.sql("""
-                select id, customer_id, credit_line_id, currency, total_limit, outstanding_balance,
-                       reserved_amount, created_at, updated_at, last_billed_cycle_end
-                from account
-                where customer_id = :customerId
-                for update
-                """)
+        return jdbc.sql(SELECT_BY_CUSTOMER + "for update")
+                .param("customerId", customerId)
+                .query(JdbcAccountRepository::toAccount)
+                .optional();
+    }
+
+    @Override
+    public Optional<Account> findByCustomerId(UUID customerId) {
+        return jdbc.sql(SELECT_BY_CUSTOMER)
                 .param("customerId", customerId)
                 .query(JdbcAccountRepository::toAccount)
                 .optional();

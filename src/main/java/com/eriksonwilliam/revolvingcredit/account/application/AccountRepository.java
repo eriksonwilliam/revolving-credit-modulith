@@ -25,6 +25,9 @@ public interface AccountRepository {
      */
     Optional<Account> lockByCustomerId(UUID customerId);
 
+    /** Lê a conta do cliente sem bloqueá-la; só para consulta. */
+    Optional<Account> findByCustomerId(UUID customerId);
+
     /** Grava o estado de uma conta lida com {@link #lockByCustomerId}. */
     void update(Account account);
 

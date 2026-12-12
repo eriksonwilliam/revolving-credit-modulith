@@ -23,6 +23,11 @@ class InMemoryPaymentRepositories implements PayableInvoiceRepository, InvoicePa
     }
 
     @Override
+    public Optional<PayableInvoice> findById(UUID invoiceId) {
+        return lockById(invoiceId);
+    }
+
+    @Override
     public Optional<PayableInvoice> lockById(UUID invoiceId) {
         return Optional.ofNullable(invoices.get(invoiceId)).map(invoice -> PayableInvoice.restore(
                 invoice.invoiceId(), invoice.customerId(), invoice.cycleEnd(), invoice.amountDue(),

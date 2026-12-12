@@ -17,6 +17,13 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 class JdbcPayableInvoiceRepository implements PayableInvoiceRepository {
 
+    private static final String SELECT_BY_ID = """
+            select invoice_id, customer_id, cycle_end, currency, amount_due, purchase_count, closed_at,
+                   registered_at, amount_paid
+            from payable_invoice
+            where invoice_id = :invoiceId
+            """;
+
     private final JdbcClient jdbc;
 
     JdbcPayableInvoiceRepository(JdbcClient jdbc) {
@@ -50,13 +57,15 @@ class JdbcPayableInvoiceRepository implements PayableInvoiceRepository {
 
     @Override
     public Optional<PayableInvoice> lockById(UUID invoiceId) {
-        return jdbc.sql("""
-                select invoice_id, customer_id, cycle_end, currency, amount_due, purchase_count, closed_at,
-                       registered_at, amount_paid
-                from payable_invoice
-                where invoice_id = :invoiceId
-                for update
-                """)
+        return jdbc.sql(SELECT_BY_ID + "for update")
+                .param("invoiceId", invoiceId)
+                .query(JdbcPayableInvoiceRepository::toInvoice)
+                .optional();
+    }
+
+    @Override
+    public Optional<PayableInvoice> findById(UUID invoiceId) {
+        return jdbc.sql(SELECT_BY_ID)
                 .param("invoiceId", invoiceId)
                 .query(JdbcPayableInvoiceRepository::toInvoice)
                 .optional();

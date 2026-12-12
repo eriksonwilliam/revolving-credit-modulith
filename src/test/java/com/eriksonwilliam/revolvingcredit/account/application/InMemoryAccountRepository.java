@@ -33,6 +33,11 @@ class InMemoryAccountRepository implements AccountRepository {
     }
 
     @Override
+    public Optional<Account> findByCustomerId(UUID customerId) {
+        return lockByCustomerId(customerId);
+    }
+
+    @Override
     public Optional<Account> lockByCustomerId(UUID customerId) {
         return Optional.ofNullable(byCustomer.get(customerId)).map(account -> Account.restore(
                 account.id(), account.customerId(), account.creditLineId(), account.totalLimit(),

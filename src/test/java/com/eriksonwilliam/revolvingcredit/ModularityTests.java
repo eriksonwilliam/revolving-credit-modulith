@@ -16,6 +16,9 @@ import com.eriksonwilliam.revolvingcredit.account.LimitReservation;
 import com.eriksonwilliam.revolvingcredit.account.application.BillCycle;
 import com.eriksonwilliam.revolvingcredit.account.application.ReserveLimit;
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
+import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
+import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
+import com.eriksonwilliam.revolvingcredit.billing.domain.Invoice;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
 import com.eriksonwilliam.revolvingcredit.creditline.domain.CreditLine;
@@ -56,7 +59,7 @@ class ModularityTests {
             "creditline", Set.of("customer", "shared"),
             "account", Set.of("creditline", "shared"),
             "purchase", Set.of("account", "shared"),
-            "billing", Set.of(),
+            "billing", Set.of("account", "shared"),
             "payment", Set.of(),
             "notification", Set.of(),
             "shared", Set.of());
@@ -125,6 +128,15 @@ class ModularityTests {
     }
 
     @Test
+    void billingPublicaSoOEventoDeFechamento() {
+        var billing = modules.getModuleByName("billing").orElseThrow();
+
+        assertThat(billing.isExposed(InvoiceClosed.class)).isTrue();
+        assertThat(billing.isExposed(Invoice.class)).isFalse();
+        assertThat(billing.isExposed(CloseInvoice.class)).isFalse();
+    }
+
+    @Test
     void purchaseNaoPublicaApi() {
         var purchase = modules.getModuleByName("purchase").orElseThrow();
 
@@ -134,7 +146,7 @@ class ModularityTests {
 
     /** O domínio só conhece o JDK, o próprio módulo (inclusive sua API) e os tipos de valor do shared. */
     @ParameterizedTest
-    @ValueSource(strings = {"customer", "creditline", "account", "purchase"})
+    @ValueSource(strings = {"customer", "creditline", "account", "purchase", "billing"})
     void dominioNaoDependeDeFrameworkNemDeOutroModulo(String modulo) {
         classes().that().resideInAPackage(BASE + "." + modulo + ".domain..")
                 .should().onlyDependOnClassesThat().resideInAnyPackage(
@@ -143,7 +155,7 @@ class ModularityTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"customer", "creditline", "account", "purchase"})
+    @ValueSource(strings = {"customer", "creditline", "account", "purchase", "billing"})
     void aplicacaoNaoConheceAInfraestrutura(String modulo) {
         noClasses().that().resideInAPackage(BASE + "." + modulo + ".application..")
                 .should().dependOnClassesThat().resideInAPackage(BASE + "." + modulo + ".infrastructure..")
@@ -163,6 +175,21 @@ class ModularityTests {
         noClasses().that().resideInAPackage(BASE + ".purchase..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         BASE + ".account.domain..", BASE + ".account.application..", BASE + ".account.infrastructure..")
+                .check(PRODUCAO);
+    }
+
+    @Test
+    void billingSoConheceAApiRaizDoAccount() {
+        noClasses().that().resideInAPackage(BASE + ".billing..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        BASE + ".account.domain..", BASE + ".account.application..", BASE + ".account.infrastructure..")
+                .check(PRODUCAO);
+    }
+
+    @Test
+    void billingNaoConheceOPurchase() {
+        noClasses().that().resideInAPackage(BASE + ".billing..")
+                .should().dependOnClassesThat().resideInAPackage(BASE + ".purchase..")
                 .check(PRODUCAO);
     }
 

@@ -24,11 +24,13 @@ import org.springframework.test.context.ActiveProfiles;
  * Base dos testes de integração do purchase: aplicação inteira contra
  * PostgreSQL real. A conta é preparada pela jornada de verdade (cadastro →
  * linha pendente → aprovação → conta aberta por evento), sem inserir dados à mão.
+ *
+ * <p>Pública porque os testes do {@code billing} partem da mesma jornada.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
-abstract class PurchaseIntegrationTest {
+public abstract class PurchaseIntegrationTest {
 
     protected static final Duration ESPERA = Duration.ofSeconds(10);
 
@@ -49,6 +51,8 @@ abstract class PurchaseIntegrationTest {
         await().atMost(ESPERA).until(() -> count(
                 "select count(*) from event_publication where completion_date is null and status <> 'FAILED'") == 0);
         jdbc.sql("delete from event_publication").update();
+        jdbc.sql("delete from invoice_line").update();
+        jdbc.sql("delete from invoice").update();
         jdbc.sql("delete from purchase").update();
         jdbc.sql("delete from account_limit_reservation").update();
         jdbc.sql("delete from account").update();

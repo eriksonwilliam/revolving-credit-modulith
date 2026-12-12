@@ -1,20 +1,23 @@
 /**
  * Módulo Payment.
  *
- * <p>Nesta versão, só registra a fatura a pagar a partir do evento público
- * {@code InvoiceClosed} do {@code billing}, de forma idempotente pelo id da
- * fatura. É dono da tabela {@code payable_invoice}; nenhum outro módulo a
- * acessa.
+ * <p>Registra a fatura a pagar a partir do evento público {@code InvoiceClosed}
+ * do {@code billing}, de forma idempotente pelo id da fatura, e recebe
+ * pagamentos totais ou parciais sobre ela. A baixa no saldo devedor usa a porta
+ * pública {@code AccountPayments} do {@code account}, na mesma transação, e
+ * publica {@link com.eriksonwilliam.revolvingcredit.payment.PaymentApplied}.
+ * É dono das tabelas {@code payable_invoice}, {@code invoice_payment} e
+ * {@code payment_rejected_event}; nenhum outro módulo as acessa.
  *
- * <p>Sem nenhuma regra de pagamento: não há recebimento, baixa, liberação de
- * limite, vencimento nem pagamento mínimo. Limitação explícita desta versão.
+ * <p>Sem saldo credor, vencimento, pagamento mínimo nem encargo: limitação
+ * explícita desta versão.
  *
- * <p>Não publica API: todos os subpacotes são internos. Só o adapter de entrada
- * em {@code infrastructure} conhece o {@code billing}. {@code shared} é
- * declarado porque o Spring Modulith exige listar também módulos abertos
- * quando a lista é explícita.
+ * <p>API publicada: somente o evento {@code PaymentApplied}, no pacote raiz. Só
+ * o adapter de entrada em {@code infrastructure} conhece o {@code billing}.
+ * {@code shared} é declarado porque o Spring Modulith exige listar também
+ * módulos abertos quando a lista é explícita.
  */
-@ApplicationModule(displayName = "Payment", allowedDependencies = {"billing", "shared"})
+@ApplicationModule(displayName = "Payment", allowedDependencies = {"billing", "account", "shared"})
 package com.eriksonwilliam.revolvingcredit.payment;
 
 import org.springframework.modulith.ApplicationModule;

@@ -1,9 +1,15 @@
 package com.eriksonwilliam.revolvingcredit.payment.infrastructure;
 
+import com.eriksonwilliam.revolvingcredit.account.AccountPayments;
+import com.eriksonwilliam.revolvingcredit.payment.application.InvoicePaymentRepository;
+import com.eriksonwilliam.revolvingcredit.payment.application.PayInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayableInvoiceRepository;
 import com.eriksonwilliam.revolvingcredit.payment.application.RegisterPayableInvoice;
+import com.eriksonwilliam.revolvingcredit.payment.application.RejectedEventRepository;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,8 +28,25 @@ class PaymentConfiguration {
     }
 
     @Bean
-    RegisterPayableInvoice registerPayableInvoice(PayableInvoiceRepository repository) {
-        return new RegisterPayableInvoice(repository, CLOCK);
+    JdbcInvoicePaymentRepository invoicePaymentRepository(JdbcClient jdbc) {
+        return new JdbcInvoicePaymentRepository(jdbc);
+    }
+
+    @Bean
+    JdbcRejectedEventRepository paymentRejectedEventRepository(JdbcClient jdbc) {
+        return new JdbcRejectedEventRepository(jdbc);
+    }
+
+    @Bean
+    RegisterPayableInvoice registerPayableInvoice(PayableInvoiceRepository repository,
+            RejectedEventRepository rejections) {
+        return new RegisterPayableInvoice(repository, rejections, CLOCK);
+    }
+
+    @Bean
+    PayInvoice payInvoice(InvoicePaymentRepository payments, PayableInvoiceRepository invoices,
+            AccountPayments accountPayments, ApplicationEventPublisher events) {
+        return new PayInvoice(payments, invoices, UUID::randomUUID, accountPayments, events, CLOCK);
     }
 
     @Bean

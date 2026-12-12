@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
+import com.eriksonwilliam.revolvingcredit.account.AccountPayments;
 import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
 import com.eriksonwilliam.revolvingcredit.shared.InvalidMoneyException;
@@ -16,7 +17,9 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.modulith.test.ApplicationModuleTest;
@@ -27,13 +30,25 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Teste de módulo: sobe só o {@code payment} (modo standalone), sem beans do
- * {@code billing}. {@link InvoiceClosed} é publicado diretamente, como faria o
- * módulo dono.
+ * {@code billing} nem do {@code account}. {@link InvoiceClosed} é publicado
+ * diretamente, como faria o módulo dono; a porta {@link AccountPayments} é
+ * substituída por um dublê, porque estes testes não pagam.
  */
 @ApplicationModuleTest
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, PaymentModuleIT.AccountStub.class})
 @ActiveProfiles("test")
 class PaymentModuleIT {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class AccountStub {
+
+        @Bean
+        AccountPayments accountPayments() {
+            return payment -> {
+                throw new UnsupportedOperationException("o teste de módulo não paga");
+            };
+        }
+    }
 
     @Autowired
     private JdbcClient jdbc;
@@ -117,26 +132,47 @@ class PaymentModuleIT {
         assertThat(aPagar(evento.invoiceId()).get("purchase_count")).isEqualTo(2);
     }
 
+    private String recusa(UUID fatura) {
+        return jdbc.sql("select reason from payment_rejected_event where event_type = 'InvoiceClosed' "
+                        + "and source_id = :fatura")
+                .param("fatura", fatura).query(String.class).optional().orElse(null);
+    }
+
     @Test
-    void versaoDesconhecidaNaoGravaNadaEFicaComFalha(Scenario scenario) {
+    void versaoDesconhecidaNaoGravaAFaturaRegistraARecusaEConcluiAPublicacao(Scenario scenario) {
         var evento = fechamento("400.00", 2);
 
         scenario.publish(evento)
                 .andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 1))
-                .andVerify(status -> assertThat(status).isEqualTo("FAILED"));
+                .andVerify(status -> assertThat(status).isEqualTo("COMPLETED"));
 
         assertThat(registros(evento.invoiceId())).isZero();
+        assertThat(recusa(evento.invoiceId())).contains("Versão de evento não suportada: 2");
     }
 
     @Test
-    void totalNegativoNaoGravaNadaEFicaComFalha(Scenario scenario) {
+    void totalNegativoNaoGravaAFaturaRegistraARecusaEConcluiAPublicacao(Scenario scenario) {
         var evento = fechamento("-0.01", 1);
 
         scenario.publish(evento)
                 .andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 1))
-                .andVerify(status -> assertThat(status).isEqualTo("FAILED"));
+                .andVerify(status -> assertThat(status).isEqualTo("COMPLETED"));
 
         assertThat(registros(evento.invoiceId())).isZero();
+        assertThat(recusa(evento.invoiceId())).contains("amountDue");
+    }
+
+    @Test
+    void reentregaDeEventoInvalidoNaoDuplicaARecusa(Scenario scenario) {
+        var evento = fechamento("400.00", 2);
+
+        scenario.publish(evento).andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 1));
+        scenario.publish(evento)
+                .andWaitForStateChange(() -> statusDasPublicacoes(evento.invoiceId(), 2))
+                .andVerify(status -> assertThat(status).isEqualTo("COMPLETED,COMPLETED"));
+
+        assertThat(jdbc.sql("select count(*) from payment_rejected_event where source_id = :fatura")
+                .param("fatura", evento.invoiceId()).query(Long.class).single()).isEqualTo(1);
     }
 
     /**

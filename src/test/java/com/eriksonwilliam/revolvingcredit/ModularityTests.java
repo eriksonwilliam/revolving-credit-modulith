@@ -23,6 +23,8 @@ import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
 import com.eriksonwilliam.revolvingcredit.billing.domain.Invoice;
+import com.eriksonwilliam.revolvingcredit.payment.PaymentApplied;
+import com.eriksonwilliam.revolvingcredit.payment.application.PayInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.RegisterPayableInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.domain.PayableInvoice;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
@@ -66,7 +68,7 @@ class ModularityTests {
             "account", Set.of("creditline", "shared"),
             "purchase", Set.of("account", "shared"),
             "billing", Set.of("account", "shared"),
-            "payment", Set.of("billing", "shared"),
+            "payment", Set.of("billing", "account", "shared"),
             "notification", Set.of(),
             "shared", Set.of());
 
@@ -147,8 +149,11 @@ class ModularityTests {
     }
 
     @Test
-    void paymentNaoPublicaApi() {
+    void paymentPublicaSoOEventoDePagamento() {
         var payment = modules.getModuleByName("payment").orElseThrow();
+
+        assertThat(payment.isExposed(PaymentApplied.class)).isTrue();
+        assertThat(payment.isExposed(PayInvoice.class)).isFalse();
 
         assertThat(payment.isExposed(PayableInvoice.class)).isFalse();
         assertThat(payment.isExposed(RegisterPayableInvoice.class)).isFalse();
@@ -220,6 +225,14 @@ class ModularityTests {
         noClasses().that().resideInAPackage(BASE + ".payment..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         BASE + ".billing.domain..", BASE + ".billing.application..", BASE + ".billing.infrastructure..")
+                .check(PRODUCAO);
+    }
+
+    @Test
+    void paymentSoConheceAApiRaizDoAccount() {
+        noClasses().that().resideInAPackage(BASE + ".payment..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        BASE + ".account.domain..", BASE + ".account.application..", BASE + ".account.infrastructure..")
                 .check(PRODUCAO);
     }
 

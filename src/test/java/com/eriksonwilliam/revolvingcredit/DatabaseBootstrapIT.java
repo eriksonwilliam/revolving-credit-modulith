@@ -30,7 +30,7 @@ class DatabaseBootstrapIT {
                 .query((rs, row) -> rs.getString("version") + ":" + rs.getBoolean("success"))
                 .list();
 
-        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true", "10:true", "11:true");
+        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true", "10:true", "11:true", "12:true");
     }
 
     /** Dono de cada tabela; uma tabela nova sem dono declarado aqui faz o teste falhar. */
@@ -47,7 +47,8 @@ class DatabaseBootstrapIT {
             Map.entry("invoice_line", "billing"),
             Map.entry("payable_invoice", "payment"),
             Map.entry("invoice_payment", "payment"),
-            Map.entry("payment_rejected_event", "payment"));
+            Map.entry("payment_rejected_event", "payment"),
+            Map.entry("notification", "notification"));
 
     @Test
     void todaTabelaTemUmDonoConhecido() {

@@ -29,9 +29,9 @@ nada** no registro — não há para quem entregar.
 | Evento | Consumidores de produção | Consumidores de teste |
 |---|---|---|
 | `CustomerRegistered` | `creditline.infrastructure.CustomerRegisteredListener` (abre a linha `PENDING`, idempotente) | `ConsumerProbe`, `RestartProbe` |
-| `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta, idempotente) | `ApprovedLimitProbe` |
-| `InvoiceClosed` | `payment.infrastructure.InvoiceClosedListener` (registra a fatura a pagar, idempotente pelo id da fatura) | `InvoiceClosedProbe` |
-| `PaymentApplied` | nenhum nesta etapa do código | `PaymentAppliedProbe` |
+| `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta, idempotente); `notification.infrastructure.NotificationListener` (registra a notificação, idempotente) | `ApprovedLimitProbe` |
+| `InvoiceClosed` | `payment.infrastructure.InvoiceClosedListener` (registra a fatura a pagar, idempotente pelo id da fatura); `notification.infrastructure.NotificationListener` | `InvoiceClosedProbe` |
+| `PaymentApplied` | `notification.infrastructure.NotificationListener` | `PaymentAppliedProbe` |
 
 O padrão comum aos módulos está no
 [ADR-002](../adr/ADR-002-eventos-com-registro-transacional.md).
@@ -80,6 +80,7 @@ Cada consumidor gera a sua própria linha em `event_publication`
 | `InvoiceClosed` inválido (versão desconhecida, total negativo) | fatura não gravada; recusa gravada em `payment_rejected_event`; publicação `COMPLETED` | validação no caso de uso do `payment` | `versaoDesconhecidaNaoGravaAFaturaRegistraARecusaEConcluiAPublicacao`, `totalNegativoNaoGravaAFaturaRegistraARecusaEConcluiAPublicacao` |
 | `InvoiceClosed` inválido entregue de novo | uma única recusa | `ON CONFLICT (event_type, source_id) DO NOTHING` | `reentregaDeEventoInvalidoNaoDuplicaARecusa` |
 | Falha na transação do pagamento | nem pagamento, nem baixa na conta, nem publicação de `PaymentApplied` | transação do caso de uso | `pagamentoEPublicacaoSaoGravadosNaMesmaTransacao` |
+| Evento entregue mais de uma vez ao `notification` | uma única notificação, inalterada | `ON CONFLICT (kind, source_id) DO NOTHING` | `reentregaDoMesmoEventoNaoDuplicaNemAltera` |
 | Mesma chave de pagamento repetida | um pagamento, um evento | `ON CONFLICT (idempotency_key) DO NOTHING` | `mesmaChaveComMesmosDadosNaoBaixaDuasVezes`, `mesmaChaveEmPedidosSimultaneosBaixaUmaVezSo` |
 
 ### O que **não** é garantido e depende de decisões futuras

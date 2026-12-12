@@ -23,6 +23,8 @@ import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
 import com.eriksonwilliam.revolvingcredit.billing.domain.Invoice;
+import com.eriksonwilliam.revolvingcredit.notification.application.RecordNotification;
+import com.eriksonwilliam.revolvingcredit.notification.domain.Notification;
 import com.eriksonwilliam.revolvingcredit.payment.PaymentApplied;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.RegisterPayableInvoice;
@@ -69,7 +71,7 @@ class ModularityTests {
             "purchase", Set.of("account", "shared"),
             "billing", Set.of("account", "shared"),
             "payment", Set.of("billing", "account", "shared"),
-            "notification", Set.of(),
+            "notification", Set.of("creditline", "billing", "payment"),
             "shared", Set.of());
 
     @Test
@@ -160,6 +162,14 @@ class ModularityTests {
     }
 
     @Test
+    void notificationNaoPublicaApi() {
+        var notification = modules.getModuleByName("notification").orElseThrow();
+
+        assertThat(notification.isExposed(RecordNotification.class)).isFalse();
+        assertThat(notification.isExposed(Notification.class)).isFalse();
+    }
+
+    @Test
     void purchaseNaoPublicaApi() {
         var purchase = modules.getModuleByName("purchase").orElseThrow();
 
@@ -169,7 +179,7 @@ class ModularityTests {
 
     /** O domínio só conhece o JDK, o próprio módulo (inclusive sua API) e os tipos de valor do shared. */
     @ParameterizedTest
-    @ValueSource(strings = {"customer", "creditline", "account", "purchase", "billing", "payment"})
+    @ValueSource(strings = {"customer", "creditline", "account", "purchase", "billing", "payment", "notification"})
     void dominioNaoDependeDeFrameworkNemDeOutroModulo(String modulo) {
         classes().that().resideInAPackage(BASE + "." + modulo + ".domain..")
                 .should().onlyDependOnClassesThat().resideInAnyPackage(
@@ -178,7 +188,7 @@ class ModularityTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"customer", "creditline", "account", "purchase", "billing", "payment"})
+    @ValueSource(strings = {"customer", "creditline", "account", "purchase", "billing", "payment", "notification"})
     void aplicacaoNaoConheceAInfraestrutura(String modulo) {
         noClasses().that().resideInAPackage(BASE + "." + modulo + ".application..")
                 .should().dependOnClassesThat().resideInAPackage(BASE + "." + modulo + ".infrastructure..")
@@ -241,6 +251,22 @@ class ModularityTests {
         noClasses().that().resideInAnyPackage(
                         BASE + ".creditline", BASE + ".creditline.domain..", BASE + ".creditline.application..")
                 .should().dependOnClassesThat().resideInAPackage(BASE + ".customer..")
+                .check(PRODUCAO);
+    }
+
+    @Test
+    void soOAdapterDeEntradaDoNotificationConheceOutrosModulos() {
+        var outrosModulos = new String[] {BASE + ".customer..", BASE + ".creditline..", BASE + ".account..",
+            BASE + ".purchase..", BASE + ".billing..", BASE + ".payment.."};
+        noClasses().that().resideInAnyPackage(
+                        BASE + ".notification", BASE + ".notification.domain..", BASE + ".notification.application..")
+                .should().dependOnClassesThat().resideInAnyPackage(outrosModulos)
+                .check(PRODUCAO);
+        // O adapter só conhece os eventos do pacote raiz: nada de domínio, caso de uso ou infraestrutura alheia.
+        noClasses().that().resideInAPackage(BASE + ".notification..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        BASE + ".creditline.*..", BASE + ".billing.*..", BASE + ".payment.*..",
+                        BASE + ".customer..", BASE + ".account..", BASE + ".purchase..")
                 .check(PRODUCAO);
     }
 

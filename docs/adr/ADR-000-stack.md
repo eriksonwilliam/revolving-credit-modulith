@@ -53,15 +53,17 @@ direto de `com.eriksonwilliam.revolvingcredit`, anotado com
 | `spring-boot-starter-jdbc` | `DataSource` com pool Hikari; nenhum ORM é adotado antes de existir uma entidade |
 | `spring-boot-starter-flyway` + `flyway-database-postgresql` | migrations; no Flyway 10+ o suporte a PostgreSQL é um módulo separado |
 | `postgresql` (runtime) | driver JDBC |
-| `springdoc-openapi-starter-webmvc-ui` 3.2.1 (fase 4) | contrato OpenAPI e Swagger UI em `/docs`, pedidos pela issue #5; a 3.2.1 é compilada sobre o Spring Boot 4.2.0. A alternativa sem dependência, `openapi.json` escrito à mão, ficaria fora de sincronia com os controllers a cada mudança |
+| `springdoc-openapi-starter-webmvc-ui` 3.3.0 (fase 4) | contrato OpenAPI e Swagger UI em `/docs`, pedidos pela issue #5; a 3.3.0 é compilada sobre o Spring Boot 4.2.0. A alternativa sem dependência, `openapi.json` escrito à mão, ficaria fora de sincronia com os controllers a cada mudança |
 | `spring-boot-starter-opentelemetry` (fase 5) | tracing com Micrometer e OpenTelemetry pedido pela issue #6, com exportador OTLP criado só quando há endpoint no ambiente. Escrever propagação de contexto, spans e exportação à mão reproduziria o que o Boot já integra ao Micrometer |
 | `spring-modulith-observability-core` (fase 5) | um span por entrada em módulo e a propagação do trace para os listeners assíncronos. Sem ele, cada adaptador e cada listener teria que abrir e propagar o span à mão. Fica de fora o `spring-modulith-starter-insight`, que exporia o endpoint `modulith` no actuator |
+| `spring-boot-starter-security` e `spring-boot-starter-security-oauth2-resource-server` (fase 7) | validação stateless de JWT RS256 por JWKS, health público, negação por padrão e resposta 401/403 em `ProblemDetail`; o Boot já integra Nimbus e os pontos de entrada/handler de acesso negado, sem exigir servidor de autorização próprio |
+| `nginx:stable-alpine` no compose (fase 7) | publica o JWKS público efêmero em `http://jwks/jwks.json` para o smoke local/CI. Em produção o JWK Set vem do emissor configurado em `AUTH_JWK_SET_URI`; nenhuma chave privada fica no repositório |
 
 Ficaram de fora nesta fase, por não terem uso ainda: Spring Data JPA/JDBC,
 registro de publicação de eventos do Modulith (`spring-modulith-starter-jdbc`),
 validação, segurança e OpenAPI. Cada uma entra com a fase que precisar dela.
-O registro de eventos entrou na fase 1 e o springdoc na fase 4; validação por
-anotação e segurança continuam fora (segurança: issue #12).
+O registro de eventos entrou na fase 1, o springdoc na fase 4 e a segurança
+JWT/owner na fase 7; validação por anotação continua fora.
 
 Dependências só de teste da fase 5: `spring-modulith-docs`, o Documenter que gera
 os diagramas de módulos conferidos por `ArchitectureDocumentationTests`, e

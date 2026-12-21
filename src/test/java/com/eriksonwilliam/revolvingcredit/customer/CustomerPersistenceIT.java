@@ -30,7 +30,8 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
     void criaEConsultaOClienteNoPostgres() {
         var antes = Instant.now();
 
-        var id = createCustomer.execute(new CreateCustomerCommand(" Ana  Souza ", "Ana@Example.com", "br", "123.456.78"));
+        var id = createCustomer.execute(new CreateCustomerCommand(" Ana  Souza ", "Ana@Example.com", "br", "123.456.78",
+                "dono-teste"));
         var cliente = findCustomer.byId(id);
 
         assertThat(cliente.id()).isEqualTo(id);
@@ -40,11 +41,16 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
         assertThat(cliente.documentNumber()).isEqualTo("12345678");
         assertThat(cliente.status()).isEqualTo("ACTIVE");
         assertThat(cliente.createdAt()).isAfterOrEqualTo(antes.minusMillis(1)).isEqualTo(cliente.updatedAt());
+        assertThat(jdbc.sql("select owner_subject from customer where id = :id")
+                .param("id", id)
+                .query(String.class)
+                .single()).isEqualTo("dono-teste");
     }
 
     @Test
     void instanteGravadoVoltaIdenticoDoBanco() {
-        var id = createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
+        var id = createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678",
+                "dono-teste"));
 
         var lidoDuasVezes = findCustomer.byId(id);
 
@@ -60,10 +66,11 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
 
     @Test
     void emailDuplicadoEhRejeitadoPelaConstraintSemGravarNada() {
-        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
+        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678",
+                "dono-teste"));
 
         assertThatThrownBy(() -> createCustomer.execute(
-                new CreateCustomerCommand("Outra Pessoa", "ANA@EXAMPLE.COM", "BR", "87654321")))
+                new CreateCustomerCommand("Outra Pessoa", "ANA@EXAMPLE.COM", "BR", "87654321", "outro-dono")))
                 .isInstanceOf(DuplicateCustomerException.class);
 
         assertThat(count("select count(*) from customer")).isEqualTo(1);
@@ -73,10 +80,11 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
 
     @Test
     void documentoDuplicadoEhRejeitadoPelaConstraintSemGravarNada() {
-        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
+        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678",
+                "dono-teste"));
 
         assertThatThrownBy(() -> createCustomer.execute(
-                new CreateCustomerCommand("Outra Pessoa", "outra@example.com", "br", "1234-5678")))
+                new CreateCustomerCommand("Outra Pessoa", "outra@example.com", "br", "1234-5678", "outro-dono")))
                 .isInstanceOf(DuplicateCustomerException.class);
 
         assertThat(count("select count(*) from customer")).isEqualTo(1);
@@ -84,8 +92,10 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
 
     @Test
     void mesmoNumeroDeDocumentoEmOutroPaisEhPermitido() {
-        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
-        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana.pt@example.com", "PT", "12345678"));
+        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678",
+                "dono-teste"));
+        createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana.pt@example.com", "PT", "12345678",
+                "outro-dono"));
 
         assertThat(count("select count(*) from customer")).isEqualTo(2);
     }
@@ -93,7 +103,7 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
     @Test
     void dadoInvalidoNaoChegaAoBanco() {
         assertThatThrownBy(() -> createCustomer.execute(
-                new CreateCustomerCommand("Ana Souza", "invalido", "BR", "12345678")))
+                new CreateCustomerCommand("Ana Souza", "invalido", "BR", "12345678", "dono-teste")))
                 .isInstanceOf(InvalidCustomerDataException.class);
 
         assertThat(count("select count(*) from customer")).isZero();
@@ -113,8 +123,8 @@ class CustomerPersistenceIT extends CustomerIntegrationTest {
 
         assertThatThrownBy(() -> jdbc.sql("""
                 insert into customer
-                    (id, name, email, document_country, document_number, status, created_at, updated_at)
-                values (:id, 'Ana', :email, :pais, :numero, :situacao, :criacao, :atualizacao)
+                    (id, name, email, document_country, document_number, status, created_at, updated_at, owner_subject)
+                values (:id, 'Ana', :email, :pais, :numero, :situacao, :criacao, :atualizacao, 'dono-teste')
                 """)
                 .param("id", UUID.randomUUID())
                 .param("email", email)

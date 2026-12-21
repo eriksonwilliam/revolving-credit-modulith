@@ -71,7 +71,13 @@ jobs:
           cp .env.example .env
           sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
 
-      - name: Subir PostgreSQL e aplicação
+      - name: Material efêmero de autenticação
+        run: |
+          auth_dir=$(mktemp -d)
+          bash scripts/generate-auth-material.sh "$auth_dir" >/dev/null
+          cat "$auth_dir/auth.env" >> "$GITHUB_ENV"
+
+      - name: Subir PostgreSQL, JWKS e aplicação
         run: docker compose up -d --build --wait
 
       - name: Prontidão com banco conectado
@@ -89,7 +95,7 @@ jobs:
         run: |
           docker compose exec -T postgres sh -c \
             'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F : -c "select version, success from flyway_schema_history order by installed_rank"' \
-            | paste -sd, - | grep -qx '1:t,2:t,3:t,4:t,5:t,6:t,7:t,8:t,9:t,10:t,11:t,12:t'
+            | paste -sd, - | grep -qx '1:t,2:t,3:t,4:t,5:t,6:t,7:t,8:t,9:t,10:t,11:t,12:t,13:t'
 
       - name: Jornada completa por HTTP
         run: bash scripts/smoke-journey.sh http://localhost:8080
@@ -99,14 +105,20 @@ jobs:
 
       - name: Actuator só com health e metrics
         run: |
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/actuator/metrics)" = "401" ] \
+            || { echo "/actuator/metrics respondeu sem token"; exit 1; }
+          TOKEN=$(bash scripts/mint-token.sh actuator)
           for endpoint in env beans heapdump loggers prometheus modulith; do
-            status=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/actuator/$endpoint")
+            status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" \
+              "http://localhost:8080/actuator/$endpoint")
             [ "$status" = "404" ] || { echo "/actuator/$endpoint respondeu $status"; exit 1; }
           done
 
       - name: Métrica de negócio registrou a compra da jornada
         run: |
-          curl -fsS 'http://localhost:8080/actuator/metrics/credit.purchases?tag=outcome:authorized' \
+          TOKEN=$(bash scripts/mint-token.sh metrics)
+          curl -fsS -H "Authorization: Bearer $TOKEN" \
+            'http://localhost:8080/actuator/metrics/credit.purchases?tag=outcome:authorized' \
             | grep -q '"statistic":"COUNT","value":[1-9]'
 
       - name: Logs da aplicação em caso de falha

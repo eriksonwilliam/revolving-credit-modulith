@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.eriksonwilliam.revolvingcredit.RevolvingCreditApplication;
+import com.eriksonwilliam.revolvingcredit.TestJwtSupport;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import com.eriksonwilliam.revolvingcredit.customer.application.CreateCustomer;
 import com.eriksonwilliam.revolvingcredit.customer.application.CreateCustomerCommand;
@@ -36,6 +37,8 @@ class CustomerEventRecoveryIT {
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
                         "--server.port=0",
+                        "--app.security.issuer-uri=" + TestJwtSupport.ISSUER,
+                        "--app.security.jwk-set-uri=" + TestJwtSupport.JWKS_URI,
                         "--spring.modulith.events.republish-outstanding-events-on-restart=" + republicarAoSubir);
     }
 
@@ -54,7 +57,8 @@ class CustomerEventRecoveryIT {
         RestartProbe.failing = true;
         try (var primeiraExecucao = iniciar(false)) {
             clienteId = primeiraExecucao.getBean(CreateCustomer.class)
-                    .execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
+                    .execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678",
+                            "dono-teste"));
             await().atMost(ESPERA).until(() -> "FAILED".equals(situacao(primeiraExecucao, clienteId)));
         }
 

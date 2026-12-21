@@ -3,6 +3,7 @@ package com.eriksonwilliam.revolvingcredit.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.eriksonwilliam.revolvingcredit.OwnerAuthorizationTestConfiguration;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import com.eriksonwilliam.revolvingcredit.account.AccountPayments;
 import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
@@ -39,7 +40,8 @@ import tools.jackson.databind.json.JsonMapper;
  * substituída por um dublê, porque estes testes não pagam.
  */
 @ApplicationModuleTest
-@Import({TestcontainersConfiguration.class, PaymentModuleIT.AccountStub.class})
+@Import({TestcontainersConfiguration.class, PaymentModuleIT.AccountStub.class,
+    OwnerAuthorizationTestConfiguration.class})
 @ActiveProfiles("test")
 @ExtendWith(OutputCaptureExtension.class)
 class PaymentModuleIT {

@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.payment.infrastructure.web;
 
 import com.eriksonwilliam.revolvingcredit.BusinessOperation;
 import com.eriksonwilliam.revolvingcredit.BusinessOperation.Success;
+import com.eriksonwilliam.revolvingcredit.OwnerAuthorization;
 import com.eriksonwilliam.revolvingcredit.payment.application.FindPayableInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.PayableInvoiceNotFoundException;
 import com.eriksonwilliam.revolvingcredit.payment.application.PaymentKeyConflictException;
@@ -21,6 +22,8 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,12 +45,14 @@ class PaymentController {
 
     private final PayInvoice payInvoice;
     private final FindPayableInvoice findPayableInvoice;
+    private final OwnerAuthorization ownership;
     private final ObservationRegistry observations;
 
     PaymentController(PayInvoice payInvoice, FindPayableInvoice findPayableInvoice,
-            ObservationRegistry observations) {
+            OwnerAuthorization ownership, ObservationRegistry observations) {
         this.payInvoice = payInvoice;
         this.findPayableInvoice = findPayableInvoice;
+        this.ownership = ownership;
         this.observations = observations;
     }
 
@@ -81,7 +86,8 @@ class PaymentController {
     }
 
     @PostMapping("/payments")
-    ResponseEntity<PaymentResponse> pay(@RequestHeader(IDEMPOTENCY_KEY) UUID idempotencyKey,
+    ResponseEntity<PaymentResponse> pay(@AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(IDEMPOTENCY_KEY) UUID idempotencyKey,
             @RequestBody PayInvoiceRequest request) {
         var command = new PayInvoiceCommand(idempotencyKey, request.invoiceId(), request.amount(), request.currency());
         // A repetição com a mesma chave é "replayed": duplicado reconhecido, sem nova baixa.
@@ -93,15 +99,28 @@ class PaymentController {
                 .refusal(PayableInvoiceNotFoundException.class, "invoice_not_found")
                 .refusal(PaymentExceedsInvoiceBalanceException.class, "exceeds_invoice_balance")
                 .refusal(CurrencyMismatchException.class, "currency_mismatch")
-                .observe(() -> payInvoice.execute(command),
-                        paid -> Success.of(paid.replayed() ? "replayed" : "applied")
-                                .withId("payment.id", paid.paymentId()));
+                .observe(() -> {
+                    requireOwner(request.invoiceId(), jwt.getSubject());
+                    return payInvoice.execute(command);
+                }, paid -> Success.of(paid.replayed() ? "replayed" : "applied")
+                        .withId("payment.id", paid.paymentId()));
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
                 .body(PaymentResponse.of(result));
     }
 
     @GetMapping("/payable-invoices/{invoiceId}")
-    PayableInvoiceResponse find(@PathVariable UUID invoiceId) {
-        return PayableInvoiceResponse.of(findPayableInvoice.execute(invoiceId));
+    PayableInvoiceResponse find(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID invoiceId) {
+        var invoice = findPayableInvoice.execute(invoiceId);
+        if (!ownership.owns(invoice.customerId(), jwt.getSubject())) {
+            throw new PayableInvoiceNotFoundException(invoiceId);
+        }
+        return PayableInvoiceResponse.of(invoice);
+    }
+
+    private void requireOwner(UUID invoiceId, String ownerSubject) {
+        var invoice = findPayableInvoice.execute(invoiceId);
+        if (!ownership.owns(invoice.customerId(), ownerSubject)) {
+            throw new PayableInvoiceNotFoundException(invoiceId);
+        }
     }
 }

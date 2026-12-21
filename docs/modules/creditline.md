@@ -128,4 +128,5 @@ por `falhaDoConsumidorMantemAAprovacaoEPermiteReenvio`.
 
 Ver [ADR-001 — Limitações conhecidas](../adr/ADR-001-monolito-modular.md#limitações-conhecidas).
 Em resumo: sem política de crédito, sem revisão de limite, sem reação à
-inativação do cliente; API HTTP sem autenticação (issue #12).
+inativação do cliente; autorização restrita ao dono do cliente, sem papéis nem
+escopos de operador (issue #12).

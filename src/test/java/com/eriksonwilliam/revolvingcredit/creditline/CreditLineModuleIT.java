@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.creditline;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.eriksonwilliam.revolvingcredit.OwnerAuthorizationTestConfiguration;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimitCommand;
@@ -27,7 +28,7 @@ import org.springframework.test.context.ActiveProfiles;
  * com a API pública do customer.
  */
 @ApplicationModuleTest
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, OwnerAuthorizationTestConfiguration.class})
 @ActiveProfiles("test")
 class CreditLineModuleIT {
 

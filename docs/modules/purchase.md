@@ -64,8 +64,9 @@ consulta de compras.
 - Não há chave de idempotência vinda de quem chama: repetir a chamada cria
   outra compra e outra reserva.
 - Não há cancelamento, estorno nem liberação de reserva.
-- HTTP desde a fase 4 (`POST /purchases`), sem autenticação e sem chave de
-  idempotência (issue #12). Ver [API](../api.md).
+- HTTP desde a fase 4 (`POST /purchases`), autenticado por Bearer JWT e
+  autorizado pelo dono da conta, mas sem chave de idempotência (issue #12). Ver
+  [API](../api.md).
 - Compra recusada não deixa registro: não há trilha de tentativas recusadas.
 - Não há evento publicado pela compra; o `billing` (fase 3) decidirá o que
   precisa consumir.

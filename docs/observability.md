@@ -8,8 +8,9 @@ de meta seria inventado. As métricas existem para quem for definir isso depois.
 
 ## Endpoints
 
-Na mesma porta da API (8080, publicada só em `127.0.0.1`, sem autenticação; ver
-[api.md](api.md) e a issue #12).
+Na mesma porta da API (8080, publicada só em `127.0.0.1`). Só os health probes
+são públicos; `/actuator` e `/actuator/metrics` exigem Bearer JWT, como o resto
+da API (ver [api.md](api.md)).
 
 | Caminho | O que responde |
 |---|---|
@@ -21,8 +22,9 @@ Na mesma porta da API (8080, publicada só em `127.0.0.1`, sem autenticação; v
 
 Nenhum outro endpoint do actuator é exposto: `env`, `beans`, `heapdump`,
 `loggers`, `configprops`, `threaddump`, `mappings`, `info`, `shutdown`,
-`prometheus` e `modulith` respondem 404 (`ActuatorExposureIT`, e o smoke da CI
-confere parte deles contra o contêiner).
+`prometheus` e `modulith` respondem 404 quando autenticados (`ActuatorExposureIT`,
+e o smoke da CI confere parte deles contra o contêiner com token). Sem token,
+qualquer rota do actuator além dos health probes responde 401.
 
 ## Métricas de negócio
 
@@ -161,5 +163,5 @@ O que garante isso:
   JVM, o que só acontece nos testes, um módulo fica preso ao registry do primeiro
   contexto. Por isso `TracingJourneyIT` roda numa JVM própria (execução
   `isolated-tracing-it` do failsafe). Em produção há um contexto só.
-- As métricas do actuator são legíveis por quem alcança a porta, como o resto da
-  API: autenticação fica para a issue #12.
+- A autorização do actuator é a mesma da API: exige JWT válido, mas não há papéis
+  ou escopos separados para operador de métricas.

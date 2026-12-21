@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Smoke da jornada por HTTP contra a aplicação em execução (docker compose).
-# Usa só bash, curl e openssl: cadastro, limite, compra, fechamento, pagamento,
-# repetição idempotente do pagamento e conta quitada no fim.
+# Usa bash, curl e openssl: cadastro, limite, compra, fechamento, pagamento,
+# repetição idempotente do pagamento, conta quitada e isolamento por dono.
 #
+# Exige AUTH_PRIVATE_KEY, AUTH_KID e AUTH_ISSUER_URI (veja generate-auth-material.sh).
 # Uso: scripts/smoke-journey.sh [url-base]   (padrão: http://localhost:8080)
 set -euo pipefail
 
 BASE="${1:-http://localhost:8080}"
 TENTATIVAS=30
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 falhar() { echo "FALHA: $*" >&2; exit 1; }
 
@@ -21,7 +23,8 @@ uuid() {
 
 # requisicao MÉTODO CAMINHO [CORPO] [CABEÇALHO]: imprime o corpo e, na última linha, o status.
 requisicao() {
-  local args=(-sS -X "$1" "$BASE$2" -H 'Content-Type: application/json' -w '\n%{http_code}')
+  local args=(-sS -X "$1" "$BASE$2" -H 'Content-Type: application/json'
+    -H "Authorization: Bearer $TOKEN" -w '\n%{http_code}')
   [ -n "${3:-}" ] && args+=(-d "$3")
   [ -n "${4:-}" ] && args+=(-H "$4")
   curl "${args[@]}"
@@ -42,6 +45,12 @@ esperar() {
 }
 
 sufixo=$(openssl rand -hex 6 | tr 'a-f' 'A-F')
+TOKEN=$(bash "$SCRIPT_DIR/mint-token.sh" "smoke-${sufixo,,}")
+OUTRO_TOKEN=$(bash "$SCRIPT_DIR/mint-token.sh" "outro-${sufixo,,}")
+
+[ "$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/accounts/$(uuid)")" = "401" ] \
+  || falhar "rota protegida respondeu sem token"
+
 cliente=$(esperar 201 POST /customers \
   "{\"name\":\"Cliente Smoke\",\"email\":\"smoke${sufixo,,}@example.com\",\"documentCountry\":\"BR\",\"documentNumber\":\"$sufixo\"}" \
   | campo customerId)
@@ -70,7 +79,12 @@ grep -q '"outstandingBalance":0.00' <<<"$conta" || falhar "saldo devedor não ze
 grep -q '"available":1000.00' <<<"$conta" || falhar "disponível não voltou ao limite: $conta"
 echo "conta quitada: $conta"
 
+[ "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $OUTRO_TOKEN" \
+  "$BASE/accounts/$cliente")" = "404" ] || falhar "outro dono não recebeu 404"
+echo "outro dono recebeu 404 sem distinguir cliente inexistente"
+
 esperar 200 GET /v3/api-docs | grep -q '"/payments"' || falhar "contrato OpenAPI sem /payments"
-[ "$(curl -sSL -o /dev/null -w '%{http_code}' "$BASE/docs")" = "200" ] || falhar "Swagger UI fora de /docs"
-echo "OpenAPI em /v3/api-docs e Swagger UI em /docs"
+[ "$(curl -sSL -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$BASE/docs")" = "200" ] \
+  || falhar "Swagger UI fora de /docs"
+echo "OpenAPI autenticado em /v3/api-docs e Swagger UI em /docs"
 echo "smoke da jornada OK"

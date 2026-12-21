@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.customer;
 
 import static org.awaitility.Awaitility.await;
 
+import com.eriksonwilliam.revolvingcredit.TestJwtSupport;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +11,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Base dos testes de integração do módulo: mesma configuração para que o
@@ -19,6 +22,11 @@ import org.springframework.test.context.ActiveProfiles;
 @Import({TestcontainersConfiguration.class, CustomerTestConfiguration.class})
 @ActiveProfiles("test")
 abstract class CustomerIntegrationTest {
+
+    @DynamicPropertySource
+    static void jwtProperties(DynamicPropertyRegistry registry) {
+        TestJwtSupport.register(registry);
+    }
 
     @Autowired
     protected JdbcClient jdbc;

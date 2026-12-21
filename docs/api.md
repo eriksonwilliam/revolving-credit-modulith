@@ -2,27 +2,46 @@
 
 API mínima da jornada (fase 4): cadastro, limite, compra, fechamento,
 pagamento e consultas de conta e de fatura a pagar. Contrato OpenAPI em
-`/v3/api-docs`, Swagger UI em `/docs` (springdoc-openapi 3.2.1).
+`/v3/api-docs`, Swagger UI em `/docs` (springdoc-openapi 3.3.0). Ambos exigem
+Bearer JWT, como todas as rotas exceto os health probes.
 
-> **Limitação explícita: sem autenticação nem autorização.** Qualquer chamador
-> que alcance a porta pode operar qualquer conta. Por isso o `docker-compose.yml`
-> publica a aplicação **só em `127.0.0.1`**, inclusive o Swagger UI, e a CI
-> confere isso (`docker compose port app 8080`). Autenticação e autorização por
-> dono da conta ficam para a issue #12 e são pré-requisito de qualquer
-> exposição fora da máquina local. Nenhum usuário, credencial ou vínculo foi
-> inventado.
+## Autenticação e autorização
+
+A aplicação é um OAuth2 Resource Server stateless com JWT RS256:
+
+- públicos: somente `GET /actuator/health`, `/actuator/health/liveness` e
+  `/actuator/health/readiness`;
+- todo o resto, inclusive `/actuator`, `/actuator/metrics`, `/v3/api-docs` e
+  `/docs`, exige `Authorization: Bearer <jwt>`;
+- o token é validado contra o JWKS de `AUTH_JWK_SET_URI`, com algoritmo RS256,
+  emissor exato `AUTH_ISSUER_URI`, `exp`/`nbf` válidos e `sub` não nulo, não
+  vazio e não em branco;
+- o dono do recurso é sempre o claim `sub` do token validado, nunca um campo do
+  corpo, query string ou cabeçalho; `POST /customers` grava esse `sub` na coluna
+  `owner_subject` da tabela `customer`;
+- as rotas de `creditline`, `account`, `purchase`, `billing` e `payment`
+  autorizam pelo dono do cliente associado; cliente inexistente e cliente de
+  outro dono devolvem o mesmo `404`, sem revelar existência e sem efeito
+  colateral;
+- em `POST /payments` a posse da fatura é verificada antes de qualquer efeito ou
+  reivindicação da chave de idempotência.
+
+`AUTH_ISSUER_URI` e `AUTH_JWK_SET_URI` vêm do ambiente e não têm valor padrão na
+aplicação. Para gerar material efêmero fora do repositório (smoke local/CI):
+`scripts/generate-auth-material.sh <diretorio>` e
+`scripts/mint-token.sh [subject]`.
 
 ## Rotas
 
 | Método e caminho | Módulo | Sucesso | Observação |
 |---|---|---|---|
-| `POST /customers` | `customer` | 201 `{customerId}` | a resposta não repete dado pessoal |
-| `POST /customers/{customerId}/credit-limit` | `creditline` | 200 `{creditLineId, customerId}` | a linha abre por evento depois do cadastro; até lá, 404 |
-| `POST /purchases` | `purchase` | 201 `{purchaseId}` | a conta abre por evento depois da aprovação; até lá, 404 |
-| `POST /invoices` | `billing` | 200 fatura fechada | idempotente pelo ciclo: o mesmo corte devolve a mesma fatura |
-| `POST /payments` | `payment` | 201 pagamento novo, 200 repetição | cabeçalho `Idempotency-Key` (UUID) obrigatório |
-| `GET /accounts/{customerId}` | `account` | 200 limite, saldo devedor, reservado, disponível | leitura sem lock |
-| `GET /payable-invoices/{invoiceId}` | `payment` | 200 devido, pago, restante, status | leitura sem lock |
+| `POST /customers` | `customer` | 201 `{customerId}` | cria vinculado ao `sub`; a resposta não repete dado pessoal |
+| `POST /customers/{customerId}/credit-limit` | `creditline` | 200 `{creditLineId, customerId}` | só o dono; a linha abre por evento depois do cadastro; até lá, 404 |
+| `POST /purchases` | `purchase` | 201 `{purchaseId}` | só o dono; a conta abre por evento depois da aprovação; até lá, 404 |
+| `POST /invoices` | `billing` | 200 fatura fechada | só o dono; idempotente pelo ciclo: o mesmo corte devolve a mesma fatura |
+| `POST /payments` | `payment` | 201 pagamento novo, 200 repetição | só o dono da fatura; cabeçalho `Idempotency-Key` (UUID) obrigatório |
+| `GET /accounts/{customerId}` | `account` | 200 limite, saldo devedor, reservado, disponível | só o dono; leitura sem lock |
+| `GET /payable-invoices/{invoiceId}` | `payment` | 200 devido, pago, restante, status | só o dono da fatura; leitura sem lock |
 
 Valores monetários vão como número JSON com no máximo 2 casas e o código ISO
 4217 em `currency`. Instantes são ISO-8601 em UTC.
@@ -50,31 +69,39 @@ Todo erro sai como `application/problem+json` (RFC 9457), com `status`,
 
 | Status | Quando |
 |---|---|
+| 401 | sem `Authorization: Bearer`, token malformado, expirado, com assinatura inválida, emissor errado ou `sub` ausente/em branco; resposta fixa `Não autenticado` e `WWW-Authenticate: Bearer` |
+| 403 | token válido, mas política de autorização negou; resposta genérica `Acesso negado`, sem `WWW-Authenticate` nem motivo interno |
 | 400 | corpo malformado ou campo obrigatório ausente; id que não é UUID; valor com mais de 2 casas ou módulo ≥ 10^17 (`Money.ofExact`); valor zero ou negativo; dado cadastral inválido |
-| 404 | conta, linha de crédito ou fatura a pagar inexistente; compra ou fechamento sem conta (`reason: ACCOUNT_NOT_FOUND`); rota inexistente |
+| 404 | conta, linha de crédito ou fatura a pagar inexistente **ou de outro dono**; compra ou fechamento sem conta (`reason: ACCOUNT_NOT_FOUND`); rota inexistente |
 | 409 | cliente já cadastrado com o mesmo e-mail ou documento (sem dizer qual); limite já aprovado; chave de idempotência com outros dados; corte que não é posterior ao último fechado (`reason: CYCLE_END_NOT_AFTER_LAST_CLOSED`) |
 | 422 | limite insuficiente ou moeda diferente da conta na compra (`reason`); pagamento acima do saldo da fatura ou em outra moeda; corte no futuro (`reason: CYCLE_END_IN_FUTURE`) |
 | 500 | erro inesperado: texto fixo `Erro interno`; a exceção vai para o log, não para a resposta |
 
-Cada módulo mapeia os próprios erros num `@RestControllerAdvice` restrito ao
-seu pacote web. O handler do pacote raiz (`ApiErrorHandler`) cuida só dos erros
-do framework e do 500, e não conhece nenhum módulo
-(`pacoteRaizNaoConheceNenhumModulo`). O corpo malformado tem detalhe fixo, para
-não repetir a mensagem do Jackson, que cita tipos internos. `ApiErrorsIT`
-confere em cada status que o corpo não traz pilha, SQL, nome de classe ou
-pacote.
+Os 401/403 são escritos por `SecurityErrorWriter` (filter chain e handler de
+`AccessDeniedException` do method security) sem repetir token, claims, `sub`,
+caminho, SQL, pilha ou nome de classe. Cada módulo mapeia os próprios erros num
+`@RestControllerAdvice` restrito ao seu pacote web. O handler do pacote raiz
+(`ApiErrorHandler`) cuida dos erros do framework, da negativa de method security
+e do 500, e não conhece nenhum módulo (`pacoteRaizNaoConheceNenhumModulo`). O
+corpo malformado tem detalhe fixo, para não repetir a mensagem do Jackson, que
+cita tipos internos. `ApiErrorsIT`, `AuthIT` e `OwnershipIT` conferem em cada
+status que o corpo não traz pilha, SQL, nome de classe, pacote, token ou subject.
 
 ## Exemplo
 
 ```bash
+TOKEN=$(bash scripts/mint-token.sh maria)   # material efêmero: veja generate-auth-material.sh
 curl -s -X POST localhost:8080/customers -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"name":"Maria Exemplo","email":"maria@example.com","documentCountry":"BR","documentNumber":"ABC123"}'
 # {"customerId":"<id>"}
 
 curl -s -X POST localhost:8080/customers/<id>/credit-limit -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"amount":1000.00,"currency":"BRL"}'
 
 curl -s -X POST localhost:8080/payments -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 7b0f3c52-6a3e-4d7e-9a51-3f7c1b2d9e10' \
   -d '{"invoiceId":"<fatura>","amount":150.00,"currency":"BRL"}'
 ```
@@ -85,10 +112,11 @@ o Docker Compose.
 
 ## Limitações
 
-- Sem autenticação, autorização, limite de taxa ou CORS configurado (issue #12).
+- A autorização é só por dono do cliente/fatura; não há papéis, escopos de
+  operador, compartilhamento de conta nem revogação de token.
 - A compra não tem chave de idempotência: repetir `POST /purchases` cria outra
   compra (issue #12).
 - Não há listagem, paginação nem consulta de cliente, compra ou notificação.
 - `POST /customers` responde 409 para e-mail ou documento repetido sem dizer
-  qual; mesmo assim confirma que algum dos dois existe. Sem autenticação, isso
-  não tem mitigação nesta fase.
+  qual; mesmo autenticado, isso confirma que algum dos dois existe para quem
+  tenta cadastrar o mesmo dado.

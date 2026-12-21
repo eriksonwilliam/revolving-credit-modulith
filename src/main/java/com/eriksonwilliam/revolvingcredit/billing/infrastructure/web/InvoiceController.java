@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.billing.infrastructure.web;
 
 import com.eriksonwilliam.revolvingcredit.BusinessOperation;
 import com.eriksonwilliam.revolvingcredit.BusinessOperation.Success;
+import com.eriksonwilliam.revolvingcredit.OwnerAuthorization;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
 import com.eriksonwilliam.revolvingcredit.billing.application.InvoiceClosingRefusedException;
 import io.micrometer.observation.ObservationRegistry;
@@ -10,6 +11,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,10 +27,12 @@ import org.springframework.web.bind.annotation.RestController;
 class InvoiceController {
 
     private final CloseInvoice closeInvoice;
+    private final OwnerAuthorization ownership;
     private final ObservationRegistry observations;
 
-    InvoiceController(CloseInvoice closeInvoice, ObservationRegistry observations) {
+    InvoiceController(CloseInvoice closeInvoice, OwnerAuthorization ownership, ObservationRegistry observations) {
         this.closeInvoice = closeInvoice;
+        this.ownership = ownership;
         this.observations = observations;
     }
 
@@ -50,14 +55,19 @@ class InvoiceController {
     }
 
     @PostMapping
-    InvoiceResponse close(@RequestBody CloseInvoiceRequest request) {
+    InvoiceResponse close(@AuthenticationPrincipal Jwt jwt, @RequestBody CloseInvoiceRequest request) {
         // Fechamento repetido do mesmo ciclo é "already_closed": não conta como fatura fechada.
         var closing = BusinessOperation.named(observations, "credit.invoice.closings", "invoice close")
                 .id("customer.id", request.customerId())
                 .refusal(InvoiceClosingRefusedException.class, InvoiceClosingRefusedException::reason)
-                .observe(() -> closeInvoice.close(request.customerId(), request.cycleEnd()),
-                        result -> Success.of(result.created() ? "closed" : "already_closed")
-                                .withId("invoice.id", result.invoice().id().value()));
+                .observe(() -> {
+                    if (!ownership.owns(request.customerId(), jwt.getSubject())) {
+                        throw new InvoiceClosingRefusedException(
+                                InvoiceClosingRefusedException.Reason.ACCOUNT_NOT_FOUND, null);
+                    }
+                    return closeInvoice.close(request.customerId(), request.cycleEnd());
+                }, result -> Success.of(result.created() ? "closed" : "already_closed")
+                        .withId("invoice.id", result.invoice().id().value()));
         return InvoiceResponse.of(closing.invoice());
     }
 }

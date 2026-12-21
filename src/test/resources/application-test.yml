@@ -10,3 +10,10 @@ logging:
   structured:
     format:
       console: ""
+
+# Valores de teste; os testes de contexto completo sobrescrevem com o JWKS
+# efêmero em memória via @DynamicPropertySource. Nenhuma chave real aqui.
+app:
+  security:
+    issuer-uri: http://issuer.test
+    jwk-set-uri: http://127.0.0.1:1/jwks

@@ -32,19 +32,26 @@ spring:
       # Exige consumidores idempotentes; ver docs/modules/event-publication-registry.md.
       republish-outstanding-events-on-restart: ${EVENTS_REPUBLISH_ON_RESTART:true}
 
-# Contrato OpenAPI em /v3/api-docs e Swagger UI em /docs. Sem autenticação nesta
-# fase: o compose publica a porta só em 127.0.0.1 (limitação, issue #12).
+# Contrato OpenAPI em /v3/api-docs e Swagger UI em /docs. Ambos exigem JWT,
+# como todas as rotas exceto /actuator/health.
 springdoc:
   swagger-ui:
     path: /docs
+
+# Emissor e JWKS do token JWT vêm sempre do ambiente: sem AUTH_ISSUER_URI e
+# AUTH_JWK_SET_URI a aplicação não sobe. Nenhuma chave ou segredo no repositório.
+app:
+  security:
+    issuer-uri: ${AUTH_ISSUER_URI}
+    jwk-set-uri: ${AUTH_JWK_SET_URI}
 
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
 
-# Actuator mínimo: só health (com probes) e metrics. Nada de env, beans,
-# heapdump, loggers, modulith ou prometheus. Sem autenticação: a porta é
-# publicada só em 127.0.0.1 (issue #12). Ver docs/observability.md.
+# Actuator mínimo: só health (com probes, público) e metrics (exige JWT).
+# Nada de env, beans, heapdump, loggers, modulith ou prometheus. Ver
+# docs/observability.md.
 management:
   endpoints:
     web:

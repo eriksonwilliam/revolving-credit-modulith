@@ -17,6 +17,11 @@ class OpenApiIT extends ApiIntegrationTest {
         assertThat(caminhos.propertyNames()).contains("/customers", "/customers/{customerId}/credit-limit",
                 "/purchases", "/invoices", "/payments", "/accounts/{customerId}", "/payable-invoices/{invoiceId}");
         assertThat(contrato.json().get("info").get("title").asString()).isEqualTo("Revolving Credit Modulith");
+        var esquemas = contrato.json().get("components").get("securitySchemes");
+        assertThat(esquemas.get("bearer-jwt").get("type").asString()).isEqualTo("http");
+        assertThat(esquemas.get("bearer-jwt").get("scheme").asString()).isEqualTo("bearer");
+        assertThat(esquemas.get("bearer-jwt").get("bearerFormat").asString()).isEqualTo("JWT");
+        assertThat(contrato.json().get("security").get(0).get("bearer-jwt")).isNotNull();
     }
 
     @Test

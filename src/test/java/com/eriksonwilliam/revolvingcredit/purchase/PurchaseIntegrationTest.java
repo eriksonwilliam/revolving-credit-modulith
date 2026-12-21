@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.purchase;
 
 import static org.awaitility.Awaitility.await;
 
+import com.eriksonwilliam.revolvingcredit.TestJwtSupport;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimitCommand;
@@ -19,6 +20,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Base dos testes de integração do purchase: aplicação inteira contra
@@ -33,6 +36,11 @@ import org.springframework.test.context.ActiveProfiles;
 public abstract class PurchaseIntegrationTest {
 
     protected static final Duration ESPERA = Duration.ofSeconds(10);
+
+    @DynamicPropertySource
+    static void jwtProperties(DynamicPropertyRegistry registry) {
+        TestJwtSupport.register(registry);
+    }
 
     @Autowired
     protected JdbcClient jdbc;
@@ -69,7 +77,7 @@ public abstract class PurchaseIntegrationTest {
     protected UUID clienteComLimite(String limite) {
         var sufixo = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
         var cliente = createCustomer.execute(new CreateCustomerCommand(
-                "Cliente Teste", "c" + sufixo.toLowerCase() + "@example.com", "BR", sufixo));
+                "Cliente Teste", "c" + sufixo.toLowerCase() + "@example.com", "BR", sufixo, "dono-teste"));
         await().atMost(ESPERA).until(() -> count(
                 "select count(*) from credit_line where customer_id = '" + cliente + "'") == 1);
         approveCreditLimit.execute(new ApproveCreditLimitCommand(cliente, new BigDecimal(limite), "BRL"));

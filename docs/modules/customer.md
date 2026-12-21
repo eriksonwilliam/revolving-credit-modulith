@@ -7,7 +7,10 @@ cadastral. O módulo é dono do agregado `Customer` e da tabela `customer`.
 Nenhum outro módulo acessa essa tabela ou as classes internas; os demais reagem
 ao evento publicado [`CustomerRegistered`](#evento-customerregistered).
 
-Fora do escopo: análise de crédito, limite, aprovação, cobrança, autenticação.
+Fora do escopo: análise de crédito, limite, aprovação, cobrança e emissão ou
+validação de token. O módulo guarda o vínculo do cliente com o `sub` do JWT
+(`owner_subject`) e implementa a porta raiz `OwnerAuthorization`, que os demais
+módulos usam para autorizar pelo dono sem conhecer a tabela `customer`.
 
 ## Estrutura de pacotes
 
@@ -120,20 +123,22 @@ iguais em países diferentes são documentos diferentes.
 
 | Caso de uso | Entrada | Saída | Erros |
 |---|---|---|---|
-| `CreateCustomer.execute` | `CreateCustomerCommand(name, email, documentCountry, documentNumber)` | `UUID` do cliente | `InvalidCustomerDataException`, `DuplicateCustomerException` |
+| `CreateCustomer.execute` | `CreateCustomerCommand(name, email, documentCountry, documentNumber, ownerSubject)` | `UUID` do cliente | `InvalidCustomerDataException`, `DuplicateCustomerException` |
 | `FindCustomer.byId` | `UUID` | `CustomerView` | `CustomerNotFoundException` |
 
-HTTP desde a fase 4: `POST /customers` responde 201 só com o id;
-`InvalidCustomerDataException` → 400 e `DuplicateCustomerException` → 409 (ver
-[API](../api.md)). Não há rota de consulta de cliente, então
-`CustomerNotFoundException` não chega à borda.
+HTTP desde a fase 4: `POST /customers` exige Bearer JWT, usa o `sub` como
+`ownerSubject` e responde 201 só com o id; `InvalidCustomerDataException` → 400
+e `DuplicateCustomerException` → 409 (ver [API](../api.md)). Não há rota de
+consulta de cliente, então `CustomerNotFoundException` não chega à borda.
 
 `DuplicateCustomerException` não informa se colidiu o e-mail ou o documento,
 para não confirmar a existência de um dado específico.
 
 ## Persistência — migration V2
 
-Arquivo: `src/main/resources/db/migration/customer/V2__create_customer_table.sql`.
+Arquivos:
+`src/main/resources/db/migration/customer/V2__create_customer_table.sql` e
+`src/main/resources/db/migration/customer/V13__bind_customer_owner.sql`.
 
 | Coluna | Tipo | Observação |
 |---|---|---|
@@ -143,6 +148,7 @@ Arquivo: `src/main/resources/db/migration/customer/V2__create_customer_table.sql
 | `document_country` | `CHAR(2)` | `CHECK` formato `^[A-Z]{2}$` |
 | `document_number` | `VARCHAR(20)` | `CHECK` formato `^[A-Z0-9]{5,20}$` |
 | `status` | `VARCHAR(16)` | `CHECK IN ('ACTIVE','INACTIVE')` |
+| `owner_subject` | `VARCHAR(255)` | `NOT NULL`; `CHECK (btrim(owner_subject) <> '')` (V13) |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | `CHECK (updated_at >= created_at)` |
 
 Decisões:
@@ -160,6 +166,9 @@ Decisões:
 - **Índices**: só os da chave primária e das duas constraints únicas. A única
   consulta existente é por `id`; os índices únicos também servirão a futuras
   buscas por e-mail ou documento.
+- **Vínculo com o dono**: `owner_subject` guarda o `sub` do JWT que cadastrou o
+  cliente; o vínculo não muda e não aparece em `CustomerView`. A consulta usada
+  pela autorização é `exists(id, owner_subject)`, sem trazer dados pessoais.
 - **Precisão de tempo**: o relógio da aplicação tem resolução de microssegundos,
   a mesma do `TIMESTAMPTZ`, para que o instante lido seja idêntico ao gravado.
 - **Sem FK** para tabelas de outros módulos, nem de outros módulos para esta.

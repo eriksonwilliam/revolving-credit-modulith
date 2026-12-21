@@ -1,5 +1,6 @@
 package com.eriksonwilliam.revolvingcredit;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,7 +24,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Emissor e JWKS vêm obrigatoriamente do ambiente ({@code AUTH_ISSUER_URI} e
  * {@code AUTH_JWK_SET_URI}); não há chave nem segredo no repositório. Erros de
- * autenticação e autorização usam {@link SecurityErrorWriter}.
+ * autenticação e autorização usam {@link SecurityErrorWriter}. CSRF só é exigido
+ * quando há sessão; sem sessão, a identidade vem de Bearer explícito, que o
+ * navegador não anexa sozinho.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
@@ -48,7 +51,7 @@ class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errors) throws Exception {
         return http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.requireCsrfProtectionMatcher(SecurityConfiguration::requiresCsrfProtection))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -64,5 +67,9 @@ class SecurityConfiguration {
                         .authenticationEntryPoint(errors)
                         .accessDeniedHandler(errors))
                 .build();
+    }
+
+    static boolean requiresCsrfProtection(HttpServletRequest request) {
+        return request.getSession(false) != null;
     }
 }

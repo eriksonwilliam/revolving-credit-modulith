@@ -291,10 +291,10 @@ bash scripts/smoke-journey.sh                   # jornada autenticada completa p
 ```
 
 O `docker compose up --wait` aguarda os healthchecks do PostgreSQL, do `jwks` e
-da aplicação. O `jwks` só publica o JWK público do material efêmero; a chave
-privada fica no diretório temporário e é usada por `scripts/mint-token.sh` para
-assinar o token curto do smoke. A CI ainda espera a prontidão em laço antes do
-smoke.
+da aplicação. O `jwks` só publica o JWK público do material efêmero, no
+subdiretório público gerado; a chave privada fica fora dele, no diretório
+temporário, e é usada por `scripts/mint-token.sh` para assinar o token curto do
+smoke. A CI ainda espera a prontidão em laço antes do smoke.
 
 | Serviço | Porta no host | Observação |
 |---|---|---|

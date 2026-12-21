@@ -12,11 +12,13 @@ if [ "$#" -ne 1 ]; then
 fi
 
 DIR="$1"
-mkdir -p "$DIR"
+PUBLIC_DIR="$DIR/public"
+mkdir -p "$PUBLIC_DIR"
 chmod 700 "$DIR"
+chmod 755 "$PUBLIC_DIR"
 
 PRIVATE_KEY="$DIR/private.pem"
-JWKS_FILE="$DIR/jwks.json"
+JWKS_FILE="$PUBLIC_DIR/jwks.json"
 KID="${AUTH_KID:-smoke-$(openssl rand -hex 4)}"
 ISSUER="${AUTH_ISSUER_URI:-http://revolving-credit.local/issuer}"
 
@@ -33,7 +35,7 @@ chmod 644 "$JWKS_FILE"
 
 # Docker Desktop no Windows só compartilha caminhos nativos (C:/...), não o /tmp do Git Bash.
 # Em Linux/macOS, pwd -W não existe e o fallback mantém o caminho POSIX.
-HOST_DIR=$(cd "$DIR" && { pwd -W 2>/dev/null || pwd; })
+HOST_DIR=$(cd "$PUBLIC_DIR" && { pwd -W 2>/dev/null || pwd; })
 
 printf 'JWKS_DIR=%s\nAUTH_PRIVATE_KEY=%s\nAUTH_KID=%s\nAUTH_ISSUER_URI=%s\n' \
   "$HOST_DIR" "$(cd "$DIR" && pwd)/private.pem" "$KID" "$ISSUER" > "$DIR/auth.env"

@@ -28,7 +28,7 @@
         <java.version>25</java.version>
         <spring-modulith.version>2.2.0</spring-modulith.version>
         <!-- Pedido pela issue #5; a 3.2.1 é compilada sobre o Spring Boot 4.2.0. -->
-        <springdoc.version>3.2.1</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <!-- Vazio por padrão; o JaCoCo preenche em prepare-agent. -->
         <argLine></argLine>

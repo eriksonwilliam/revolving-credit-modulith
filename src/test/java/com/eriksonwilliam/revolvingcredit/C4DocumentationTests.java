@@ -137,7 +137,7 @@ class C4DocumentationTests {
             }
         }
 
-        assertThat(servicos).containsExactlyInAnyOrder("app", "postgres");
+        assertThat(servicos).containsExactlyInAnyOrder("app", "jwks", "postgres");
         assertThat(nodes(containerDiagram(), "ctr")).isEqualTo(servicos);
     }
 

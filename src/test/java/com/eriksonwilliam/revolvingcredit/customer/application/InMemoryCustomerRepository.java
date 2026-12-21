@@ -10,9 +10,10 @@ import java.util.Optional;
 class InMemoryCustomerRepository implements CustomerRepository {
 
     final Map<CustomerId, Customer> customers = new LinkedHashMap<>();
+    final Map<CustomerId, String> owners = new LinkedHashMap<>();
 
     @Override
-    public void add(Customer customer) {
+    public void add(Customer customer, String ownerSubject) {
         boolean duplicate = customers.values().stream().anyMatch(existing ->
                 existing.id().equals(customer.id())
                         || existing.email().equals(customer.email())
@@ -21,6 +22,7 @@ class InMemoryCustomerRepository implements CustomerRepository {
             throw new DuplicateCustomerException(new IllegalStateException("violação de unicidade simulada"));
         }
         customers.put(customer.id(), customer);
+        owners.put(customer.id(), ownerSubject);
     }
 
     @Override

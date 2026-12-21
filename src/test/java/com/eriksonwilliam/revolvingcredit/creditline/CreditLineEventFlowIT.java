@@ -56,7 +56,7 @@ class CreditLineEventFlowIT extends CreditLineIntegrationTest {
 
     private UUID cadastrarClienteComLinhaPendente() {
         var cliente = createCustomer.execute(
-                new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
+                new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678", "dono-teste"));
         await().atMost(ESPERA).until(() -> "PENDING".equals(statusDaLinha(cliente)));
         return cliente;
     }

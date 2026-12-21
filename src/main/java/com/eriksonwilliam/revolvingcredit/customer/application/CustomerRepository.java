@@ -8,11 +8,11 @@ import java.util.Optional;
 public interface CustomerRepository {
 
     /**
-     * Grava um cliente novo.
+     * Grava um cliente novo, vinculado ao sujeito autenticado dono dele.
      *
      * @throws DuplicateCustomerException se já existir cliente com o mesmo e-mail ou documento
      */
-    void add(Customer customer);
+    void add(Customer customer, String ownerSubject);
 
     Optional<Customer> findById(CustomerId id);
 }

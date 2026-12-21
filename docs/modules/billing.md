@@ -15,8 +15,8 @@ publica `InvoiceClosed` pelo registro transacional de eventos.
 >   fechamento, agendamento automático nem vencimento.
 > - **Sem pagamento mínimo nem vencimento**: o `payment` só registra a fatura a
 >   pagar (ver [payment](payment.md)).
-> - **API HTTP desde a fase 4**: `POST /invoices`, sem autenticação (ver
->   [API](../api.md)).
+> - **API HTTP desde a fase 4**: `POST /invoices`, autenticada por Bearer JWT e
+>   autorizada pelo dono da conta (ver [API](../api.md)).
 
 ## Estrutura de pacotes
 

@@ -3,6 +3,7 @@ package com.eriksonwilliam.revolvingcredit.account;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.eriksonwilliam.revolvingcredit.OwnerAuthorizationTestConfiguration;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
@@ -31,7 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * publicado diretamente, como faria o módulo dono.
  */
 @ApplicationModuleTest
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, OwnerAuthorizationTestConfiguration.class})
 @ActiveProfiles("test")
 class AccountModuleIT {
 

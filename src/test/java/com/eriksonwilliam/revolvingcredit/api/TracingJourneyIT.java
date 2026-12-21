@@ -37,6 +37,21 @@ class TracingJourneyIT extends ApiIntegrationTest {
                 .findFirst().orElseThrow(() -> new AssertionError("pai ausente: " + filho.getName()));
     }
 
+    /**
+     * O span HTTP pode ter filtros internos no caminho até o span de negócio
+     * (a cadeia de segurança, por exemplo); sobe até o primeiro SERVER.
+     */
+    private static SpanData spanHttp(List<SpanData> spans, SpanData operacao) {
+        var atual = operacao;
+        while (true) {
+            var pai = pai(spans, atual);
+            if (pai.getKind() == SpanKind.SERVER) {
+                return pai;
+            }
+            atual = pai;
+        }
+    }
+
     private long incompletas() {
         return jdbc.sql("select count(*) from event_publication where completion_date is null")
                 .query(Long.class).single();
@@ -62,7 +77,7 @@ class TracingJourneyIT extends ApiIntegrationTest {
         assertThat(operacoes).allSatisfy(operacao -> {
             assertThat(operacao.getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
             assertThat(atributo(operacao, "reason")).isEqualTo("none");
-            var http = pai(spans, pai(spans, operacao));
+            var http = spanHttp(spans, operacao);
             assertThat(http.getKind()).isEqualTo(SpanKind.SERVER);
             assertThat(http.getName()).startsWith("http post ");
         });

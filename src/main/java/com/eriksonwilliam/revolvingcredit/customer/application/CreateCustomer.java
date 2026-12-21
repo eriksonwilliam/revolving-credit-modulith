@@ -41,7 +41,7 @@ public class CreateCustomer {
                 new IdentityDocument(command.documentCountry(), command.documentNumber()),
                 clock.instant());
 
-        repository.add(customer);
+        repository.add(customer, command.ownerSubject());
         customer.pullDomainEvents().forEach(events::publishEvent);
         return customer.id().value();
     }

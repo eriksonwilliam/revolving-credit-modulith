@@ -30,7 +30,8 @@ class CustomerEventPublicationIT extends CustomerIntegrationTest {
     private FailedEventPublications failedPublications;
 
     private UUID criarAna() {
-        return createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678"));
+        return createCustomer.execute(new CreateCustomerCommand("Ana Souza", "ana@example.com", "BR", "12345678",
+                "dono-teste"));
     }
 
     // Cada cadastro gera uma publicação por listener (ConsumerProbe e o creditline);

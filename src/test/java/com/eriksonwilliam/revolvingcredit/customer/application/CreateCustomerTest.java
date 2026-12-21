@@ -29,8 +29,10 @@ class CreateCustomerTest {
             publicados::add,
             Clock.fixed(AGORA, ZoneOffset.UTC));
 
+    private static final String DONO = "dono-teste";
+
     private static CreateCustomerCommand comando(String email, String documento) {
-        return new CreateCustomerCommand("Ana Souza", email, "BR", documento);
+        return new CreateCustomerCommand("Ana Souza", email, "BR", documento, DONO);
     }
 
     @Test
@@ -43,6 +45,7 @@ class CreateCustomerTest {
         assertThat(gravado.email().value()).isEqualTo("ana@example.com");
         assertThat(gravado.document().number()).isEqualTo("12345678");
         assertThat(gravado.createdAt()).isEqualTo(AGORA);
+        assertThat(repository.owners.get(new CustomerId(id))).isEqualTo(DONO);
     }
 
     @Test

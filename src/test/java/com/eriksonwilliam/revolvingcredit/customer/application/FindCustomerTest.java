@@ -23,7 +23,7 @@ class FindCustomerTest {
     void devolveAVisaoDoCliente() {
         var id = UUID.randomUUID();
         repository.add(Customer.register(new CustomerId(id), new CustomerName("Ana Souza"),
-                new EmailAddress("ana@example.com"), new IdentityDocument("BR", "12345678"), CRIACAO));
+                new EmailAddress("ana@example.com"), new IdentityDocument("BR", "12345678"), CRIACAO), "dono-teste");
 
         var visao = findCustomer.byId(id);
 

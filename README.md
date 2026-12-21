@@ -18,6 +18,10 @@ Their boundaries are enforced by tests rather than by convention.
   consumer is idempotent.
 - **Money as a value object.** Amounts are always `Money` (`BigDecimal`, scale
   2, ISO 4217), never `double`.
+- **JWT authentication and owner isolation.** Only health probes are public;
+  every other route requires a valid RS256 bearer JWT. A customer is bound to
+  the token `sub`, and another owner gets the same `404` as a nonexistent
+  resource.
 - **The whole journey over HTTP.** Registration, credit limit approval,
   purchase, invoice closing and idempotent payment, with OpenAPI at `/docs`.
 - **Observability without personal data.** OpenTelemetry traces across modules
@@ -32,7 +36,8 @@ Their boundaries are enforced by tests rather than by convention.
   against the code.
 
 The domain is fictional and the implementation is original. Interest, fees,
-due dates, credit policy and authentication are out of scope for v1.0; see
+due dates and credit policy are out of scope for v1.0; authentication and
+authorization by owner are implemented in issue #12; see
 [Limitações](#limitações).
 
 > **Implementação independente e genérica.** O domínio é inspirado em problemas
@@ -51,6 +56,7 @@ due dates, credit policy and authentication are out of scope for v1.0; see
 | 4 | `payment` (pagamento total e parcial com chave de idempotência, libera limite, evento `PaymentApplied`), `notification` (registro auditável por evento) e API REST mínima com OpenAPI em `/docs` e erros `ProblemDetail` | concluída |
 | 5 | observabilidade: health e metrics no actuator, traces Micrometer/OpenTelemetry na jornada, métricas de negócio, logs sem dado pessoal; diagramas de módulos do Documenter e C4 de contexto e contêineres | concluída |
 | 6 | README completo, ADR-005 (extração futura do `billing`) e preparação da v1.0 | concluída |
+| 7 | JWT RS256, health público, vínculo do cliente ao `sub` e isolamento por dono em toda a jornada | concluída |
 
 ## O problema
 
@@ -112,8 +118,8 @@ flowchart TB
     chamador["<b>Quem chama a API</b><br/>[Pessoa ou sistema]"]
 
     subgraph sistema["Revolving Credit [Sistema de software]"]
-        subgraph ctr_app["<b>app</b> [Contêiner: Java 25, Spring Boot 4.2, Spring Modulith 2.2]<br/>API REST com OpenAPI em /docs; actuator só com health e metrics"]
-            mod_customer["<b>customer</b><br/>[Módulo]<br/>Cadastro do cliente"]
+        subgraph ctr_app["<b>app</b> [Contêiner: Java 25, Spring Boot 4.2, Spring Modulith 2.2]<br/>API REST com JWT, OpenAPI em /docs; actuator só com health e metrics"]
+            mod_customer["<b>customer</b><br/>[Módulo]<br/>Cadastro do cliente e dono do vínculo por sub"]
             mod_creditline["<b>creditline</b><br/>[Módulo]<br/>Linha de crédito e aprovação do limite"]
             mod_account["<b>account</b><br/>[Módulo]<br/>Conta, limite disponível e reserva"]
             mod_purchase["<b>purchase</b><br/>[Módulo]<br/>Autorização e recusa de compra"]
@@ -123,11 +129,12 @@ flowchart TB
             mod_shared["<b>shared</b><br/>[Módulo compartilhado]<br/>Money; usado por creditline, account,<br/>purchase, billing e payment"]
         end
         ctr_postgres[("<b>postgres</b><br/>[Contêiner: PostgreSQL 18.7]<br/>Tabelas de cada módulo e event_publication,<br/>o registro transacional de eventos")]
+        ctr_jwks[("<b>jwks</b><br/>[Contêiner: Nginx; só local/CI]<br/>JWKS público efêmero para validar JWT RS256")]
     end
 
     coletor["<b>Coletor OTLP</b><br/>[Sistema externo, opcional]"]
 
-    chamador -- "HTTP/JSON, 127.0.0.1" --> ctr_app
+    chamador -- "HTTP/JSON com Bearer JWT, 127.0.0.1" --> ctr_app
 
     mod_customer -. "CustomerRegistered" .-> mod_creditline
     mod_creditline -. "CreditLimitApproved" .-> mod_account
@@ -141,6 +148,7 @@ flowchart TB
     mod_payment -- "aplica o pagamento na conta" --> mod_account
 
     ctr_app -- "JDBC; Flyway; eventos gravados<br/>na transação de quem publica" --> ctr_postgres
+    ctr_app -- "busca JWKS público (RS256)" --> ctr_jwks
     ctr_app -. "OTLP/HTTP, opcional" .-> coletor
 
     classDef pessoa fill:#08427b,stroke:#052e56,color:#ffffff
@@ -150,7 +158,7 @@ flowchart TB
     class chamador pessoa
     class mod_customer,mod_creditline,mod_account,mod_purchase,mod_billing,mod_payment,mod_notification,mod_shared modulo
     class ctr_postgres banco
-    class coletor sistemaExterno
+    class ctr_jwks,coletor sistemaExterno
 ```
 
 - Contexto, contêineres e legenda completa em
@@ -186,7 +194,7 @@ Cada módulo segue a mesma estrutura hexagonal:
 | `shared` | módulo aberto, só com tipos de valor puros (`Money`) | [ADR-004](docs/adr/ADR-004-money-objeto-de-valor.md) |
 
 Cada tabela tem um único módulo dono, e as migrations ficam numa pasta por dono
-em `src/main/resources/db/migration/` (V1 a V12). Não há chave estrangeira
+em `src/main/resources/db/migration/` (V1 a V13). Não há chave estrangeira
 entre módulos.
 
 ## Catálogo de eventos
@@ -231,6 +239,21 @@ a resposta pode ser `404` por um instante; o
 status esperado. Esse script percorre a jornada inteira, inclusive a repetição
 idempotente do pagamento, e roda na CI contra o Docker Compose.
 
+### Autenticação e autorização
+
+- Só `GET /actuator/health`, `/actuator/health/liveness` e
+  `/actuator/health/readiness` são públicos. Todo o resto, inclusive `/actuator`,
+  `/actuator/metrics`, `/v3/api-docs` e `/docs`, exige `Authorization: Bearer <jwt>`.
+- O token precisa ser RS256, ter assinatura válida contra `AUTH_JWK_SET_URI`,
+  emissor `AUTH_ISSUER_URI`, `exp` futuro e `sub` não vazio. Token ausente ou
+  inválido responde `401` com `ProblemDetail` fixo e `WWW-Authenticate: Bearer`.
+- `POST /customers` grava o `sub` do token como dono do cliente. As demais rotas
+  da jornada só operam clientes desse dono; cliente de outro dono responde o
+  mesmo `404` de cliente inexistente, sem efeito colateral.
+- Negativa de política para um token autenticado responde `403` genérico, sem
+  detalhes internos. Nenhuma resposta de erro repete token, claims, SQL, pilha ou
+  nome de classe.
+
 ## Como rodar
 
 ### Pré-requisitos
@@ -258,56 +281,78 @@ $env:JAVA_HOME = "C:\caminho\para\jdk-25"      # PowerShell
 ### Com Docker Compose
 
 ```bash
-cp .env.example .env   # troque POSTGRES_PASSWORD
-docker compose up -d --build
-curl http://localhost:8080/actuator/health/readiness   # repita até {"status":"UP"}
-bash scripts/smoke-journey.sh   # jornada completa por HTTP
+auth_dir=$(mktemp -d)                           # fora do repositório
+bash scripts/generate-auth-material.sh "$auth_dir"
+set -a; source "$auth_dir/auth.env"; set +a     # JWKS_DIR, AUTH_PRIVATE_KEY, AUTH_KID, AUTH_ISSUER_URI
+cp .env.example .env                            # troque POSTGRES_PASSWORD
+docker compose up -d --build --wait
+curl http://localhost:8080/actuator/health/readiness   # {"status":"UP"}
+bash scripts/smoke-journey.sh                   # jornada autenticada completa por HTTP
 ```
 
-O serviço `app` não tem healthcheck no compose: `docker compose up --wait`
-garante só o PostgreSQL saudável, e a aplicação ainda leva alguns segundos para
-aplicar as migrations e ficar pronta. A CI espera a prontidão em laço antes do
-smoke.
+O `docker compose up --wait` aguarda os healthchecks do PostgreSQL, do `jwks` e
+da aplicação. O `jwks` só publica o JWK público do material efêmero, no
+subdiretório público gerado; a chave privada fica fora dele, no diretório
+temporário, e é usada por `scripts/mint-token.sh` para assinar o token curto do
+smoke. A CI ainda espera a prontidão em laço antes do smoke.
 
 | Serviço | Porta no host | Observação |
 |---|---|---|
-| `app` | `8080` (`APP_PORT`) | publicada só em `127.0.0.1` (API sem autenticação); aguarda o PostgreSQL ficar saudável |
+| `app` | `8080` (`APP_PORT`) | publicada só em `127.0.0.1`; API exige JWT; aguarda PostgreSQL e `jwks` saudáveis |
+| `jwks` | `18080` (`JWKS_PORT`) | publicada só em `127.0.0.1`; JWKS público efêmero para local/CI |
 | `postgres` | `5432` (`POSTGRES_PORT`) | publicada só em `127.0.0.1` |
 
 Os dados ficam no volume `postgres-data`. Para apagar tudo:
-`docker compose down --volumes`.
+`docker compose down --volumes`. O material em `auth_dir` pode ser apagado
+depois do smoke.
 
 ### Localmente, com o banco do Compose
 
 ```bash
-cp .env.example .env          # edite a senha
-docker compose up -d postgres # só o banco
+auth_dir=$(mktemp -d)
+bash scripts/generate-auth-material.sh "$auth_dir"
+set -a; source "$auth_dir/auth.env"; set +a
+export AUTH_JWK_SET_URI=http://localhost:18080/jwks.json
+
+cp .env.example .env                   # edite a senha
+docker compose up -d postgres jwks     # banco e JWKS público
 
 export DB_USERNAME=revolving DB_PASSWORD=<senha do .env>
 mvn spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
+Para chamar a API localmente, gere um token curto com
+`TOKEN=$(bash scripts/mint-token.sh meu-usuario)` e envie
+`Authorization: Bearer $TOKEN`.
+
 Se a porta 5432 já estiver ocupada na sua máquina, mude `POSTGRES_PORT` no
 `.env` e exporte `DB_URL=jdbc:postgresql://localhost:<porta>/revolving_credit`.
 
-Saúde: <http://localhost:8080/actuator/health>. Swagger UI:
-<http://localhost:8080/docs>.
+Saúde: <http://localhost:8080/actuator/health> (pública). Swagger UI:
+<http://localhost:8080/docs> (exige token).
 
 ### Configuração
 
-A aplicação lê a conexão do ambiente e **não sobe** sem ela:
+A aplicação lê conexão e validação de token do ambiente e **não sobe** sem elas:
 
 | Variável | Obrigatória | Descrição |
 |---|---|---|
 | `DB_URL` | sim (opcional no perfil `local`) | URL JDBC do PostgreSQL |
 | `DB_USERNAME` | sim | Usuário do banco |
 | `DB_PASSWORD` | sim | Senha do banco |
+| `AUTH_ISSUER_URI` | sim | Emissor esperado no claim `iss` do JWT; sem valor padrão na aplicação |
+| `AUTH_JWK_SET_URI` | sim | URL do JWKS público para validar a assinatura RS256; sem valor padrão na aplicação |
 | `DB_POOL_MAX_SIZE` | não (10) | Tamanho máximo do pool Hikari |
 | `DB_POOL_MIN_IDLE` | não (2) | Conexões ociosas mínimas |
 | `SERVER_PORT` | não (8080) | Porta HTTP |
 | `EVENTS_REPUBLISH_ON_RESTART` | não (true) | Reenvia publicações de eventos não concluídas ao subir |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | não (ausente) | Coletor OTLP para os traces; sem ela nenhum trace sai do processo |
 | `TRACING_SAMPLING_PROBABILITY` | não (1.0) | Fração de traces amostrados; 100% é o padrão local |
+
+Os scripts de smoke usam ainda `JWKS_DIR`, `AUTH_PRIVATE_KEY` e `AUTH_KID`,
+gerados por `scripts/generate-auth-material.sh` fora do repositório. O
+`docker-compose.yml` aponta `AUTH_JWK_SET_URI` para o serviço `jwks` interno;
+`AUTH_ISSUER_URI` e o JWKS continuam vindo do ambiente.
 
 Perfis:
 
@@ -345,18 +390,17 @@ roda em `eclipse-temurin:25.0.5.1_2-jre-noble` com usuário não-root.
 
 ## Testes
 
-Medição de 2026-12-12, com `mvn clean verify` no commit final da fase 6:
+Medição de 2026-12-20, com `mvn clean verify` no fechamento da fase 7:
 
 | Suíte | Testes | Falhas |
 |---|---|---|
-| Unitários e de arquitetura (Surefire) | 343 | 0 |
-| Integração com PostgreSQL 18.7 via Testcontainers (Failsafe) | 181 | 0 |
-| Total | 524 | 0 |
+| Unitários e de arquitetura (Surefire) | 348 | 0 |
+| Integração com PostgreSQL 18.7 via Testcontainers (Failsafe) | 194 | 0 |
+| Total | 542 | 0 |
 
 O gate exige **100% de linhas e de branches** (JaCoCo, unitários e integração
-somados), e o build falha abaixo disso. Na medição: 1403 linhas e
-257 branches, todos cobertos, excluído só o entrypoint
-`RevolvingCreditApplication`.
+somados), e o build falha abaixo disso. Na medição: 1492 linhas e 275 branches,
+todos cobertos, excluído só o entrypoint `RevolvingCreditApplication`.
 
 ```bash
 mvn test       # unitários, modularidade e documentação
@@ -376,6 +420,11 @@ O que os testes verificam, além do comportamento de cada caso de uso:
   reenvio, reentrega idempotente e recuperação depois de reiniciar a aplicação.
 - **Concorrência real.** Compras disputando o mesmo limite, fechamentos
   simultâneos do mesmo ciclo, mesma chave de pagamento em paralelo.
+- **Autenticação.** `JwtSubjectValidatorTest`, `SecurityErrorWriterTest` e
+  `AuthIT` cobrem RS256 via JWKS efêmero, emissor e `sub` obrigatórios, health
+  público, `401`/`403` fixos e ausência de token, claims ou subject nas
+  respostas; `OwnershipIT` cobre o vínculo ao `sub`, `404` indistinguível para
+  outro dono ou recurso inexistente e ausência de efeito colateral.
 - **API.** Jornada só por HTTP, e cada status de erro em `ProblemDetail` sem
   pilha, SQL ou nome de classe.
 - **Observabilidade.** Trace atravessando módulos e listeners, e métricas por
@@ -387,12 +436,13 @@ O que os testes verificam, além do comportamento de cada caso de uso:
 
 A CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda o
 `mvn verify` a cada push e pull request para `main`. Depois, sobe o
-`docker-compose.yml` de verdade e executa um smoke com quatro verificações:
+`docker-compose.yml` de verdade e executa um smoke com verificações de:
 
-- o histórico do Flyway;
-- a jornada por HTTP;
-- o actuator restrito a health e metrics;
-- a porta publicada só em `127.0.0.1`.
+- material JWT efêmero gerado fora do repositório;
+- histórico do Flyway até a V13;
+- jornada autenticada por HTTP, incluindo `401` sem token e `404` para outro dono;
+- actuator restrito a health e metrics (demais endpoints `404` com token);
+- porta publicada só em `127.0.0.1`.
 
 ## Limitações
 
@@ -409,10 +459,14 @@ O que a v1.0 **não** faz, sem maquiagem:
   **informado por quem chama**; não há regra, faixa ou valor padrão que decida
   quanto conceder
   ([ADR-001](docs/adr/ADR-001-monolito-modular.md#limitações-conhecidas)).
-- **API sem autenticação e só em `127.0.0.1`.** Qualquer chamador que alcance a
-  porta opera qualquer conta, e o mesmo vale para o actuator. O compose publica
-  a aplicação, inclusive o Swagger UI, só na interface local
-  ([docs/api.md](docs/api.md)).
+- **API só em `127.0.0.1` no compose.** A autenticação JWT e o isolamento por
+  dono já valem para todas as rotas, mas o compose continua publicando a
+  aplicação, inclusive o Swagger UI, só na interface local; TLS, proxy reverso e
+  rate limit não estão incluídos ([docs/api.md](docs/api.md)).
+- **Autorização só por dono.** Não há papéis, escopos de operador,
+  compartilhamento de conta, revogação de token ou consentimento granular;
+  qualquer JWT válido do emissor configurado cria o próprio cliente e opera só
+  os recursos dele.
 - **Notificação sem envio real.** O `notification` grava um registro auditável
   por fato, sem e-mail, SMS ou push e sem dado pessoal
   ([notification](docs/modules/notification.md)).
@@ -422,14 +476,11 @@ O que a v1.0 **não** faz, sem maquiagem:
   configurado; o compose não sobe coletor nem visualizador
   ([docs/observability.md](docs/observability.md)).
 
-**Pendências com destino na issue #12**, antes de qualquer exposição fora da
-máquina local:
+**Pendências fora desta entrega:**
 
-- autenticação e autorização por dono da conta;
 - nova tentativa automática para falha transitória de consumidor de evento.
   Hoje a publicação fica `FAILED` até reinício ou reenvio manual;
-- chave de idempotência na compra;
-- CodeQL e Dependabot na CI.
+- chave de idempotência na compra.
 
 ## Licença
 

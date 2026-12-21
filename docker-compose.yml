@@ -1,9 +1,10 @@
-# Sobe PostgreSQL e a aplicação. Requer um arquivo .env (copie de .env.example).
+# Sobe PostgreSQL, JWKS local e a aplicação. Requer um arquivo .env (copie de .env.example)
+# e material de autenticação efêmero gerado fora do repositório (scripts/generate-auth-material.sh).
 #
 # Portas publicadas no host:
-#   8080 (APP_PORT)      -> aplicação, só em 127.0.0.1: a API não tem autenticação
-#                           nesta fase (issue #12). Saúde em /actuator/health,
-#                           Swagger UI em /docs.
+#   8080 (APP_PORT)      -> aplicação, só em 127.0.0.1; API exige JWT.
+#                           Saúde em /actuator/health (pública), Swagger UI em /docs.
+#   18080 (JWKS_PORT)    -> JWKS público do smoke, só em 127.0.0.1.
 #   5432 (POSTGRES_PORT) -> PostgreSQL, só em 127.0.0.1, para o perfil local
 name: revolving-credit
 
@@ -31,16 +32,37 @@ services:
       - backend
     restart: unless-stopped
 
+  jwks:
+    # Servidor estático só para local/CI: publica o JWKS efêmero gerado fora do repositório.
+    image: nginx:stable-alpine
+    volumes:
+      - ${JWKS_DIR:?defina JWKS_DIR no ambiente (scripts/generate-auth-material.sh)}:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:${JWKS_PORT:-18080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/jwks.json >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - backend
+    restart: unless-stopped
+
   app:
     build: .
     image: revolving-credit-modulith:local
     depends_on:
       postgres:
         condition: service_healthy
+      jwks:
+        condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-revolving_credit}
       DB_USERNAME: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      AUTH_ISSUER_URI: ${AUTH_ISSUER_URI:-http://revolving-credit.local/issuer}
+      AUTH_JWK_SET_URI: ${AUTH_JWK_SET_URI:-http://jwks/jwks.json}
       TZ: UTC
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"

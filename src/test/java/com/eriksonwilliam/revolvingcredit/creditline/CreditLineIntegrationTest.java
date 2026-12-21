@@ -2,6 +2,7 @@ package com.eriksonwilliam.revolvingcredit.creditline;
 
 import static org.awaitility.Awaitility.await;
 
+import com.eriksonwilliam.revolvingcredit.TestJwtSupport;
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
 import java.time.Duration;
 import java.util.UUID;
@@ -11,6 +12,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Base dos testes de integração do módulo: aplicação inteira (customer incluído)
@@ -23,6 +26,11 @@ import org.springframework.test.context.ActiveProfiles;
 public abstract class CreditLineIntegrationTest {
 
     protected static final Duration ESPERA = Duration.ofSeconds(10);
+
+    @DynamicPropertySource
+    static void jwtProperties(DynamicPropertyRegistry registry) {
+        TestJwtSupport.register(registry);
+    }
 
     @Autowired
     protected JdbcClient jdbc;

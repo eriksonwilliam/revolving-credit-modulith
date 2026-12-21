@@ -9,6 +9,8 @@ import com.eriksonwilliam.revolvingcredit.customer.domain.InvalidCustomerDataExc
 import io.micrometer.observation.ObservationRegistry;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,9 +44,11 @@ class CustomerController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    CustomerCreatedResponse create(@RequestBody CreateCustomerRequest request) {
+    CustomerCreatedResponse create(@AuthenticationPrincipal Jwt jwt,
+            @RequestBody CreateCustomerRequest request) {
         var command = new CreateCustomerCommand(
-                request.name(), request.email(), request.documentCountry(), request.documentNumber());
+                request.name(), request.email(), request.documentCountry(), request.documentNumber(),
+                jwt.getSubject());
         var customerId = BusinessOperation.named(observations, "credit.customer.registrations", "customer register")
                 .invalidInput(InvalidCustomerDataException.class)
                 .refusal(DuplicateCustomerException.class, "duplicate")

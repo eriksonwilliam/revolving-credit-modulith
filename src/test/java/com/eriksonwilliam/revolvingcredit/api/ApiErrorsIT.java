@@ -83,11 +83,12 @@ class ApiErrorsIT extends ApiIntegrationTest {
 
     @Test
     void corpoMalformadoOuIncompletoTemDetalheFixo() {
-        var malformado = problema(postCru("/purchases", "{\"customerId\":", Map.of()), 400);
-        var semCampo = problema(post("/purchases", Map.of("amount", new BigDecimal("10.00"), "currency", "BRL")),
-                400);
+        var chave = Map.of("Idempotency-Key", UUID.randomUUID().toString());
+        var malformado = problema(postCru("/purchases", "{\"customerId\":", chave), 400);
+        var semCampo = problema(post("/purchases", Map.of("amount", new BigDecimal("10.00"), "currency", "BRL"),
+                chave), 400);
         var idInvalido = problema(post("/purchases", Map.of("customerId", "nao-e-uuid",
-                "amount", new BigDecimal("10.00"), "currency", "BRL")), 400);
+                "amount", new BigDecimal("10.00"), "currency", "BRL"), chave), 400);
 
         assertThat(detalhe(malformado)).isEqualTo(detalhe(semCampo)).isEqualTo(detalhe(idInvalido))
                 .isEqualTo("Corpo da requisição ausente, malformado ou com campo obrigatório faltando");
@@ -99,6 +100,14 @@ class ApiErrorsIT extends ApiIntegrationTest {
 
         problema(post("/payments", corpo), 400);
         problema(post("/payments", corpo, Map.of("Idempotency-Key", "nao-e-uuid")), 400);
+    }
+
+    @Test
+    void compraExigeChaveDeIdempotenciaValida() {
+        var corpo = Map.of("customerId", UUID.randomUUID(), "amount", new BigDecimal("10.00"), "currency", "BRL");
+
+        problema(post("/purchases", corpo), 400);
+        problema(post("/purchases", corpo, Map.of("Idempotency-Key", "nao-e-uuid")), 400);
     }
 
     @Test

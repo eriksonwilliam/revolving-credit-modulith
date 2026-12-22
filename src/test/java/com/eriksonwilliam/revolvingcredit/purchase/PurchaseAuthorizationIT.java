@@ -85,7 +85,8 @@ class PurchaseAuthorizationIT extends PurchaseIntegrationTest {
         var cliente = clienteComLimite("1000");
         var antes = conta(cliente).get("updated_at");
 
-        recusadaPor(() -> authorizePurchase.execute(new AuthorizePurchaseCommand(cliente, BigDecimal.TEN, "USD")),
+        recusadaPor(() -> authorizePurchase.execute(new AuthorizePurchaseCommand("dono-teste", UUID.randomUUID(),
+                cliente, BigDecimal.TEN, "USD")),
                 Reason.CURRENCY_MISMATCH);
 
         assertSemEfeitoColateral(cliente, antes);

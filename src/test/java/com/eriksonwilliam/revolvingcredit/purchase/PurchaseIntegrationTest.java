@@ -76,6 +76,7 @@ public abstract class PurchaseIntegrationTest {
         jdbc.sql("delete from payable_invoice").update();
         jdbc.sql("delete from invoice_line").update();
         jdbc.sql("delete from invoice").update();
+        jdbc.sql("delete from purchase_idempotency").update();
         jdbc.sql("delete from purchase").update();
         jdbc.sql("delete from account_limit_reservation").update();
         jdbc.sql("delete from account_payment").update();
@@ -117,7 +118,8 @@ public abstract class PurchaseIntegrationTest {
     }
 
     protected UUID comprar(UUID cliente, String valor) {
-        return authorizePurchase.execute(new AuthorizePurchaseCommand(cliente, new BigDecimal(valor), "BRL"));
+        return authorizePurchase.execute(new AuthorizePurchaseCommand("dono-teste", UUID.randomUUID(), cliente,
+                new BigDecimal(valor), "BRL")).purchaseId();
     }
 
     protected Map<String, Object> conta(UUID cliente) {

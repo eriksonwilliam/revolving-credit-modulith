@@ -37,7 +37,7 @@ class DatabaseBootstrapIT {
                 .query((rs, row) -> rs.getString("version") + ":" + rs.getBoolean("success"))
                 .list();
 
-        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true", "10:true", "11:true", "12:true", "13:true");
+        assertThat(migrations).containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true", "7:true", "8:true", "9:true", "10:true", "11:true", "12:true", "13:true", "14:true");
     }
 
     /** Dono de cada tabela; uma tabela nova sem dono declarado aqui faz o teste falhar. */
@@ -50,6 +50,7 @@ class DatabaseBootstrapIT {
             Map.entry("account_limit_reservation", "account"),
             Map.entry("account_payment", "account"),
             Map.entry("purchase", "purchase"),
+            Map.entry("purchase_idempotency", "purchase"),
             Map.entry("invoice", "billing"),
             Map.entry("invoice_line", "billing"),
             Map.entry("payable_invoice", "payment"),
@@ -86,7 +87,8 @@ class DatabaseBootstrapIT {
         // FK dentro de um módulo é permitida; a consulta acima de fato as enxerga.
         assertThat(chaves).containsExactlyInAnyOrder(
                 Map.entry("account_limit_reservation", "account"), Map.entry("account_payment", "account"),
-                Map.entry("invoice_line", "invoice"), Map.entry("invoice_payment", "payable_invoice"));
+                Map.entry("invoice_line", "invoice"), Map.entry("invoice_payment", "payable_invoice"),
+                Map.entry("purchase_idempotency", "purchase"));
     }
 
     @Test

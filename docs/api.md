@@ -37,7 +37,7 @@ aplicação. Para gerar material efêmero fora do repositório (smoke local/CI):
 |---|---|---|---|
 | `POST /customers` | `customer` | 201 `{customerId}` | cria vinculado ao `sub`; a resposta não repete dado pessoal |
 | `POST /customers/{customerId}/credit-limit` | `creditline` | 200 `{creditLineId, customerId}` | só o dono; a linha abre por evento depois do cadastro; até lá, 404 |
-| `POST /purchases` | `purchase` | 201 `{purchaseId}` | só o dono; a conta abre por evento depois da aprovação; até lá, 404 |
+| `POST /purchases` | `purchase` | 201 `{purchaseId}` nova; 200 replay | só o dono; `Idempotency-Key` (UUID) obrigatório e escopado ao dono; conta abre por evento depois da aprovação |
 | `POST /invoices` | `billing` | 200 fatura fechada | só o dono; idempotente pelo ciclo: o mesmo corte devolve a mesma fatura |
 | `POST /payments` | `payment` | 201 pagamento novo, 200 repetição | só o dono da fatura; cabeçalho `Idempotency-Key` (UUID) obrigatório |
 | `GET /accounts/{customerId}` | `account` | 200 limite, saldo devedor, reservado, disponível | só o dono; leitura sem lock |
@@ -48,6 +48,24 @@ Valores monetários vão como número JSON com no máximo 2 casas e o código IS
 
 Os controllers ficam em `infrastructure/web` de cada módulo e só traduzem
 entrada e saída: chamam o caso de uso do próprio módulo, sem regra de negócio.
+
+## Idempotência da compra
+
+`Idempotency-Key` é gerada por quem chama, uma por intenção de compra, e é
+única por `sub` autenticado. A autorização do dono é verificada antes de
+consultar ou reivindicar a chave.
+
+| Situação | Resposta | Efeito |
+|---|---|---|
+| chave nova | 201 `{purchaseId}` | reserva limite e grava uma compra |
+| mesma chave do mesmo dono, mesmos dados | 200 com o mesmo `{purchaseId}` | nenhum |
+| mesma chave do mesmo dono, qualquer dado diferente | 409 (`reason: KEY_CONFLICT`) | nenhum |
+| outro dono usando a mesma chave | independente, sem revelar colisão entre donos | chave separada por dono |
+| sem cabeçalho ou cabeçalho que não é UUID | 400 | nenhum |
+
+O pedido comparado inclui cliente, valor e moeda. A reivindicação da chave e a
+reserva do limite estão na mesma transação; uma compra recusada não consome a
+chave.
 
 ## Idempotência do pagamento
 
@@ -100,6 +118,11 @@ curl -s -X POST localhost:8080/customers/<id>/credit-limit -H 'Content-Type: app
   -H "Authorization: Bearer $TOKEN" \
   -d '{"amount":1000.00,"currency":"BRL"}'
 
+curl -s -X POST localhost:8080/purchases -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Idempotency-Key: 7b0f3c52-6a3e-4d7e-9a51-3f7c1b2d9e10' \
+  -d '{"customerId":"<cliente>","amount":150.00,"currency":"BRL"}'
+
 curl -s -X POST localhost:8080/payments -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: 7b0f3c52-6a3e-4d7e-9a51-3f7c1b2d9e10' \
@@ -114,8 +137,6 @@ o Docker Compose.
 
 - A autorização é só por dono do cliente/fatura; não há papéis, escopos de
   operador, compartilhamento de conta nem revogação de token.
-- A compra não tem chave de idempotência: repetir `POST /purchases` cria outra
-  compra (issue #12).
 - Não há listagem, paginação nem consulta de cliente, compra ou notificação.
 - `POST /customers` responde 409 para e-mail ou documento repetido sem dizer
   qual; mesmo autenticado, isso confirma que algum dos dois existe para quem

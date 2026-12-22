@@ -9,6 +9,7 @@ import com.eriksonwilliam.revolvingcredit.purchase.domain.Purchase;
 import com.eriksonwilliam.revolvingcredit.shared.CurrencyMismatchException;
 import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.time.Clock;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,13 +36,25 @@ public class AuthorizePurchase {
     }
 
     /**
-     * @return identificador da compra autorizada
+     * @return identificador da compra autorizada ou original em replay
      * @throws PurchaseRefusedException se não houver conta, limite disponível ou a moeda não for a da conta
+     * @throws PurchaseKeyConflictException se a chave já foi usada com outros dados
      */
     @Transactional
-    public UUID execute(AuthorizePurchaseCommand command) {
+    public AuthorizePurchaseResult execute(AuthorizePurchaseCommand command) {
+        Objects.requireNonNull(command.ownerSubject(), "ownerSubject");
+        Objects.requireNonNull(command.idempotencyKey(), "idempotencyKey");
         var amount = Money.ofExact(command.amount(), command.currency());
         var purchase = Purchase.authorize(ids.next(), command.customerId(), amount, clock.instant());
+
+        if (!repository.claimKey(command.ownerSubject(), command.idempotencyKey(), purchase)) {
+            var original = repository.findByKey(command.ownerSubject(), command.idempotencyKey())
+                    .orElseThrow(() -> new IllegalStateException("chave reivindicada sem compra associada"));
+            if (!original.customerId().equals(command.customerId()) || !original.amount().equals(amount)) {
+                throw new PurchaseKeyConflictException(command.idempotencyKey());
+            }
+            return new AuthorizePurchaseResult(original.id().value(), true);
+        }
 
         try {
             accountLimits.reserve(new LimitReservation(purchase.id().value(), purchase.customerId(), amount));
@@ -54,6 +67,6 @@ public class AuthorizePurchase {
         }
 
         repository.add(purchase);
-        return purchase.id().value();
+        return new AuthorizePurchaseResult(purchase.id().value(), false);
     }
 }

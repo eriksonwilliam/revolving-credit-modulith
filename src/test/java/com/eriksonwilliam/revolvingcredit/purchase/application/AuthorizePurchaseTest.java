@@ -22,6 +22,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
@@ -31,12 +32,29 @@ class AuthorizePurchaseTest {
     private static final Instant AGORA = Instant.parse("2026-03-01T09:30:00Z");
     private static final UUID CLIENTE = new UUID(0, 99);
     private static final UUID COMPRA = new UUID(0, 1);
+    private static final UUID CHAVE = new UUID(0, 2);
 
     private final List<Purchase> gravadas = new ArrayList<>();
     private final List<LimitReservation> reservas = new ArrayList<>();
 
     private AuthorizePurchase comConta(AccountLimits conta) {
-        return new AuthorizePurchase(gravadas::add, () -> new PurchaseId(COMPRA), conta,
+        var repository = new PurchaseRepository() {
+            @Override
+            public boolean claimKey(String ownerSubject, UUID idempotencyKey, Purchase purchase) {
+                return true;
+            }
+
+            @Override
+            public Optional<Purchase> findByKey(String ownerSubject, UUID idempotencyKey) {
+                return Optional.empty();
+            }
+
+            @Override
+            public void add(Purchase purchase) {
+                gravadas.add(purchase);
+            }
+        };
+        return new AuthorizePurchase(repository, () -> new PurchaseId(COMPRA), conta,
                 Clock.fixed(AGORA, ZoneOffset.UTC));
     }
 
@@ -47,7 +65,7 @@ class AuthorizePurchaseTest {
     }
 
     private static AuthorizePurchaseCommand comando(String valor) {
-        return new AuthorizePurchaseCommand(CLIENTE, new BigDecimal(valor), "BRL");
+        return new AuthorizePurchaseCommand("dono-teste", CHAVE, CLIENTE, new BigDecimal(valor), "BRL");
     }
 
     @Test
@@ -55,7 +73,8 @@ class AuthorizePurchaseTest {
         var id = comConta(reservas::add).execute(comando("400.000"));
 
         var valor = Money.of(new BigDecimal("400.00"), "BRL");
-        assertThat(id).isEqualTo(COMPRA);
+        assertThat(id.purchaseId()).isEqualTo(COMPRA);
+        assertThat(id.replayed()).isFalse();
         assertThat(reservas).containsExactly(new LimitReservation(COMPRA, CLIENTE, valor));
         assertThat(gravadas).singleElement().satisfies(compra -> {
             assertThat(compra.id()).isEqualTo(new PurchaseId(COMPRA));
@@ -102,7 +121,7 @@ class AuthorizePurchaseTest {
         for (var valor : new String[] {"400.005", "0.001", "100000000000000000", "-100000000000000000"}) {
             assertThatThrownBy(() -> caso.execute(comando(valor))).isInstanceOf(InvalidMoneyException.class);
         }
-        assertThat(caso.execute(comando("99999999999999999.99"))).isEqualTo(COMPRA);
+        assertThat(caso.execute(comando("99999999999999999.99")).purchaseId()).isEqualTo(COMPRA);
         assertThat(reservas).hasSize(1);
         assertThat(gravadas).hasSize(1);
     }
@@ -112,9 +131,11 @@ class AuthorizePurchaseTest {
         var caso = comConta(reservas::add);
 
         assertThatThrownBy(() -> caso.execute(comando("0"))).isInstanceOf(InvalidPurchaseDataException.class);
-        assertThatThrownBy(() -> caso.execute(new AuthorizePurchaseCommand(CLIENTE, null, "BRL")))
+        assertThatThrownBy(() -> caso.execute(new AuthorizePurchaseCommand("dono-teste", CHAVE, CLIENTE, null,
+                "BRL")))
                 .isInstanceOf(InvalidMoneyException.class);
-        assertThatThrownBy(() -> caso.execute(new AuthorizePurchaseCommand(CLIENTE, BigDecimal.ONE, "brl")))
+        assertThatThrownBy(() -> caso.execute(new AuthorizePurchaseCommand("dono-teste", CHAVE, CLIENTE,
+                BigDecimal.ONE, "brl")))
                 .isInstanceOf(InvalidMoneyException.class);
         assertThat(reservas).isEmpty();
         assertThat(gravadas).isEmpty();

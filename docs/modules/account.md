@@ -201,5 +201,5 @@ as duas unicidades.
 |---|---|---|
 | `AccountTest` | unitário | disponível, valor exato, recusa sem alterar a conta, saldo consome disponível, reservas sucessivas nunca passam do limite, moeda, invariantes de restauração; faturamento move reservado para saldo sem mudar o disponível, corte exclusivo, corte repetido ou anterior recusado, propriedade com 200 sequências aleatórias de reservas e faturamentos (saldo + reservado = soma das reservas) |
 | `AccountUseCasesTest` | unitário | abertura idempotente por linha e por cliente, reserva grava conta e reserva, recusas não gravam nada, faturamento marca cada reserva uma vez |
-| `AccountModuleIT` | módulo | `@ApplicationModuleTest` standalone: `CreditLimitApproved` abre conta, reentrega não abre segunda, reserva e faturamento pelas portas públicas, `MANDATORY` fora de transação, reserva posterior ao corte fica para o ciclo seguinte |
+| `AccountModuleIT` | módulo | `@ApplicationModuleTest` standalone: `CreditLimitApproved` abre conta, reentrega não abre segunda, reserva duplicada com mesmo ID e valor diferente falha e reverte a atualização da conta, reserva e faturamento pelas portas públicas, `MANDATORY` fora de transação, reserva posterior ao corte fica para o ciclo seguinte |
 | `PurchaseAuthorizationIT`, `PurchaseConcurrencyIT` | integração | ver [módulo purchase](purchase.md) |

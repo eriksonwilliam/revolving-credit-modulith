@@ -12,30 +12,62 @@
 
 ## Padrão adotado pelos módulos
 
-Toda comunicação assíncrona entre módulos segue as mesmas cinco regras. Elas
-saíram da decisão original do `customer` (registrada abaixo, como histórico) e
-foram repetidas sem exceção nas fases seguintes.
+Eventos internos entre módulos seguem as regras abaixo. `InvoiceClosed` é a
+exceção de transporte introduzida pela issue #8: mantém o registro transacional
+do Modulith, mas é externalizado para Kafka em vez de ter listeners internos.
 
-1. **O evento é publicado na transação do caso de uso** que mudou o estado.
-   O Spring Modulith grava uma linha em `event_publication` por consumidor
-   transacional, na mesma transação. Rollback apaga estado e publicação juntos.
-2. **O consumidor é um `@ApplicationModuleListener`** no pacote
-   `infrastructure` do módulo que reage: assíncrono, depois do commit, na sua
-   própria transação. Falha deixa a publicação `FAILED` para reenvio.
+1. **O evento nasce na transação do caso de uso** que mudou o estado.
+   O registro do Modulith é gravado na mesma transação; rollback apaga estado e
+   publicação juntos.
+2. Para eventos internos, o consumidor é um `@ApplicationModuleListener` no
+   pacote `infrastructure`. `InvoiceClosed` é mapeado para um DTO explícito e
+   publicado no Kafka depois do commit.
 3. **Todo consumidor é idempotente**, porque a entrega é *pelo menos uma vez*.
    A idempotência é garantida pelo banco (`INSERT ... ON CONFLICT DO NOTHING`
    sobre uma chave natural), não por memória da aplicação.
 4. **O evento é um `record` na raiz do módulo publicador**, com `version`,
    `occurredAt`, identificadores e, quando há dinheiro, `Money`. Não carrega
-   dados pessoais.
-5. **O consumidor só conhece a API raiz do publicador**: nunca a tabela, o
-   domínio ou o repositório dele.
+   nome, e-mail ou documento.
+5. Os consumidores usam APIs públicas; não acessam tabelas, domínio ou
+   repositórios de outros módulos.
 
 | Fase | Publicador → evento | Consumidor | Chave de idempotência |
 |---|---|---|---|
 | 1 | `customer` → `CustomerRegistered` | `creditline.infrastructure.CustomerRegisteredListener` (abre linha `PENDING`) | `credit_line.customer_id` |
 | 1 | `creditline` → `CreditLimitApproved` | `account.infrastructure.CreditLimitApprovedListener` (abre a conta) | `account.customer_id` e `account.credit_line_id` |
-| 3 | `billing` → `InvoiceClosed` | `payment.infrastructure.InvoiceClosedListener` (registra a fatura a pagar) | id da fatura |
+
+### Externalização local de `InvoiceClosed` (issue #8)
+
+- O agregado registra `InvoiceClosed`; `CloseInvoice.close` grava a fatura e
+  publica o evento dentro da mesma transação. O Event Publication Registry
+  persiste a publicação junto com o fechamento. Rollback remove ambos.
+- Só `InvoiceClosed` tem `@Externalized`; os demais eventos continuam internos.
+  `EventExternalizationConfiguration` mapeia o evento para
+  `InvoiceClosedV1Payload`, sem alterar a regra do domínio nem serializar `Money`
+  como detalhe interno.
+- Tópico `invoice-closed.v1`, chave estável `invoiceId`. O JSON v1 contém
+  `invoiceId`, `customerId`, `cycleEnd`, `total.amount`, `total.currency`,
+  `purchaseCount`, `occurredAt` e `version`; não inclui dados pessoais além dos
+  identificadores necessários.
+- `payment` e `notification` consomem em grupos independentes. O primeiro
+  deduplica por `invoice_id`; o segundo por `(kind, source_id)`, ambos com
+  `ON CONFLICT DO NOTHING`. Uma repetição não cria segunda linha.
+- Cada grupo faz quatro tentativas totais (uma inicial e três retries não
+  bloqueantes); uma falha persistente segue para
+  `invoice-closed.v1.payment.DLT` ou
+  `invoice-closed.v1.notification.DLT`. Não há loop infinito nem listener de
+  DLT que reenvie automaticamente.
+- O Kafka configurado no Compose é de nó único, exposto somente em
+  `127.0.0.1`; os testes usam Kafka e PostgreSQL reais via Testcontainers. Isto
+  demonstra o fluxo local/CI, não administração, disponibilidade ou operação
+  de cluster em produção.
+- O cliente Kafka tem três retries por envio e timeout de entrega de 60 s.
+  No Modulith 2.2, `AbandonPolicy` pode marcar uma publicação como `ABANDONED`;
+  a política deste evento abandona após cinco tentativas de conclusão do
+  externalizador. Isso não cria retry periódico durante a execução: novas
+  tentativas do registro ocorrem no reinício configurado ou por reenvio
+  explícito. Uma linha `COMPLETED` confirma aceitação pelo broker, não consumo
+  pelos dois grupos.
 
 Na fase 2 a comunicação `purchase` → `account` é **síncrona**, pela porta
 pública `AccountLimits`, porque a reserva precisa recusar a compra na mesma
@@ -47,7 +79,8 @@ vira evento.
 
 ## Histórico: decisão original da fase 1 (`customer`)
 
-O texto abaixo é o ADR como foi aceito na fase 1, sem alteração de conteúdo.
+O texto abaixo registra as decisões originais da fase 1; as regras gerais
+acima foram atualizadas na issue #8 para descrever a exceção Kafka.
 
 ## Contexto
 
@@ -142,10 +175,11 @@ tabelas de módulos diferentes.
 
 ### Negativas
 
-- O registro só existe quando há consumidor transacional; até o `creditline`,
-  a tabela `event_publication` fica vazia em produção.
-- Não há retry automático de publicações com falha enquanto a aplicação roda;
-  a política fica para o primeiro consumidor real.
+- Na fase 1, o registro só existia quando havia consumidor transacional; até o
+  `creditline`, a tabela `event_publication` ficava vazia em produção.
+- Na fase 1, não havia retry automático de publicações com falha enquanto a
+  aplicação rodava. O comportamento atual do externalizador Kafka está descrito
+  na seção da issue #8 acima.
 - Atualizações do Spring Modulith exigem conferir o DDL oficial manualmente.
 - SQL escrito à mão em cada adapter.
 

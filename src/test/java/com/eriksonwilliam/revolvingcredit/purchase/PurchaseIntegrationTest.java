@@ -1,5 +1,6 @@
 package com.eriksonwilliam.revolvingcredit.purchase;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.eriksonwilliam.revolvingcredit.TestJwtSupport;
@@ -14,11 +15,16 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -36,6 +42,7 @@ import org.springframework.test.context.DynamicPropertySource;
 public abstract class PurchaseIntegrationTest {
 
     protected static final Duration ESPERA = Duration.ofSeconds(10);
+    private static final Duration ESPERA_OFFSETS_KAFKA = Duration.ofSeconds(30);
 
     @DynamicPropertySource
     static void jwtProperties(DynamicPropertyRegistry registry) {
@@ -49,6 +56,9 @@ public abstract class PurchaseIntegrationTest {
     protected AuthorizePurchase authorizePurchase;
 
     @Autowired
+    private ProducerFactory<Object, Object> kafkaProducerFactory;
+
+    @Autowired
     private CreateCustomer createCustomer;
 
     @Autowired
@@ -58,6 +68,7 @@ public abstract class PurchaseIntegrationTest {
     void isolarDados() {
         await().atMost(ESPERA).until(() -> count(
                 "select count(*) from event_publication where completion_date is null and status <> 'FAILED'") == 0);
+        aguardarConsumidoresKafka();
         jdbc.sql("delete from event_publication").update();
         jdbc.sql("delete from notification").update();
         jdbc.sql("delete from payment_rejected_event").update();
@@ -71,6 +82,25 @@ public abstract class PurchaseIntegrationTest {
         jdbc.sql("delete from account").update();
         jdbc.sql("delete from credit_line").update();
         jdbc.sql("delete from customer").update();
+    }
+
+    private void aguardarConsumidoresKafka() {
+        try (var admin = AdminClient.create(kafkaProducerFactory.getConfigurationProperties())) {
+            await().atMost(ESPERA_OFFSETS_KAFKA).untilAsserted(() -> {
+                var partition = new TopicPartition("invoice-closed.v1", 0);
+                var end = admin.listOffsets(Map.of(partition, OffsetSpec.latest()))
+                        .all().get(10, TimeUnit.SECONDS).get(partition).offset();
+                if (end == 0) {
+                    return;
+                }
+                for (var group : new String[] {"payment", "notification"}) {
+                    var committed = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata()
+                            .get(10, TimeUnit.SECONDS).get(partition);
+                    assertThat(committed).as("offset do grupo %s", group).isNotNull();
+                    assertThat(committed.offset()).as("offset do grupo %s", group).isGreaterThanOrEqualTo(end);
+                }
+            });
+        }
     }
 
     /** Cliente cadastrado, com limite aprovado em BRL e conta aberta. */

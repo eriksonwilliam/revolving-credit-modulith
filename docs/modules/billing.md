@@ -4,7 +4,8 @@
 
 Fechamento da fatura de um ciclo: soma as compras feitas antes do corte, pede
 ao `account` que transforme essas reservas em saldo devedor, grava a fatura e
-publica `InvoiceClosed` pelo registro transacional de eventos.
+publica `InvoiceClosed` pelo registro transacional de eventos. Depois do commit,
+somente esse evento é mapeado para o contrato Kafka v1.
 
 > **Limitações explícitas da v1:**
 > - **Sem juros de rotativo**, multa, tarifa ou qualquer encargo. O total
@@ -23,10 +24,11 @@ publica `InvoiceClosed` pelo registro transacional de eventos.
 ```
 billing/
 ├── package-info.java             allowedDependencies = {"account", "shared"}
-├── InvoiceClosed.java            API: evento público
+├── InvoiceClosed.java            API: evento público, externalizado para Kafka
+├── InvoiceClosedV1Payload.java   API: contrato JSON de transporte v1
 ├── domain/                       Invoice, InvoiceId, InvoiceLine, InvalidInvoiceDataException, sem Spring
 ├── application/                  CloseInvoice, InvoiceRepository, InvoiceIdGenerator, InvoiceClosingRefusedException
-└── infrastructure/               JdbcInvoiceRepository, BillingConfiguration
+└── infrastructure/               JdbcInvoiceRepository, externalização Kafka, configuração
 ```
 
 O `billing` conhece só a API raiz do `account` (`AccountBilling`,
@@ -44,6 +46,7 @@ sequenceDiagram
     participant DB as invoice
     participant A as account (AccountBilling)
     participant R as Event Publication Registry
+    participant K as Kafka invoice-closed.v1
     C->>B: execute(customerId, cycleEnd)
     B->>B: corte no futuro? recusa
     B->>DB: INSERT cabeçalho ON CONFLICT (customer_id, cycle_end) DO NOTHING
@@ -56,6 +59,8 @@ sequenceDiagram
         B->>R: InvoiceClosed (mesma transação)
         B-->>C: fatura fechada
     end
+    Note over R,K: Após o commit, o Modulith externaliza somente InvoiceClosed
+    R->>K: InvoiceClosedV1Payload, chave invoiceId
 ```
 
 ## Regras do fechamento
@@ -74,7 +79,7 @@ sequenceDiagram
 iguais, nenhuma reserva marcada, nenhum corte registrado na conta e nenhuma
 publicação.
 
-## Evento `InvoiceClosed`
+## Evento `InvoiceClosed` e contrato Kafka
 
 ```java
 record InvoiceClosed(UUID invoiceId, UUID customerId, Instant cycleEnd, Money total,
@@ -82,10 +87,21 @@ record InvoiceClosed(UUID invoiceId, UUID customerId, Instant cycleEnd, Money to
 ```
 
 - Publicado uma vez por fatura, na transação do fechamento. Rollback apaga
-  fatura, faturamento na conta e publicação juntos
-  (`faturaEPublicacaoSaoGravadasNaMesmaTransacao`).
-- Falha do consumidor deixa a publicação `FAILED` e a fatura gravada; o reenvio
-  entrega o evento igual ao original (`falhaDoConsumidorMantemAFaturaEPermiteReenvio`).
+  fatura, faturamento na conta e publicação do registry juntos
+  (`faturaEPublicacaoSaoGravadasNaMesmaTransacao`). O Kafka só recebe depois do
+  commit (`rollbackDoFechamentoNaoPublicaNoKafka`).
+- O evento é mapeado para `InvoiceClosedV1Payload`; tópico
+  `invoice-closed.v1`, chave estável `invoiceId`. O JSON inclui
+  `invoiceId`, `customerId`, `cycleEnd`, `total.amount`, `total.currency`,
+  `purchaseCount`, `occurredAt` e `version`, sem nome, e-mail ou documento.
+- `payment` e `notification` leem em grupos independentes. O registro do
+  Modulith fica `COMPLETED` quando o broker aceita a mensagem; não acompanha o
+  consumo pelos grupos.
+- Falha do produtor pode ser reprocessada no reinício configurado ou por
+  reenvio explícito. No Modulith 2.2, a política nativa abandona após cinco
+  tentativas do externalizador, sem retry periódico em execução.
+- Kafka no Compose é de nó único, porta em `127.0.0.1`; não representa
+  administração nem alta disponibilidade de cluster em produção.
 - Não carrega nome, e-mail, documento nem itens da fatura
   (`eventoNaoCarregaDadosPessoais`).
 - `version = 1`. Mudança incompatível vira versão nova; consumidores recusam
@@ -147,6 +163,7 @@ Provas em `InvoiceClosingConcurrencyIT`, com threads reais liberadas juntas:
 |---|---|---|
 | `InvoiceTest` | unitário | soma, fatura vazia, evento registrado uma vez, restauração sem evento, corte exclusivo, compra repetida, moeda, corte no futuro, campos obrigatórios |
 | `InvoiceClosedTest` | unitário | versão atual e campos obrigatórios do evento |
+| `InvoiceClosedKafkaIT` | integração | PostgreSQL e Kafka reais via Testcontainers: contrato, chave, consumo em ambos os grupos, duplicata, DLT, rollback e seletividade |
 | `CloseInvoiceTest` | unitário | fechamento, repetição sem novo faturamento nem evento, corte no futuro sem efeito, tradução das recusas do `account` |
 | `InvoiceClosingIT` | integração | regras da tabela acima contra PostgreSQL real, registro transacional e reenvio |
 | `InvoiceClosingConcurrencyIT` | integração | concorrência (tabela acima) |

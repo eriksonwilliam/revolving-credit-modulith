@@ -55,8 +55,10 @@ o mais fácil, e não o que tem motivo, seria arquitetura por conveniência.
 - **O ponto difícil é a atomicidade com o `account`.** Hoje o fechamento chama
   `AccountBilling.bill` dentro da mesma transação (`Propagation.MANDATORY`):
   as reservas viram saldo devedor, a fatura é gravada e `InvoiceClosed` vai
-  para o registro de eventos, tudo ou nada. Em dois processos isso deixa de
-  existir. Seria preciso escolher, num ADR próprio, entre:
+  para o registro transacional do Modulith, tudo ou nada. O Kafka recebe o
+  contrato externo somente depois do commit. Em dois processos, a atomicidade
+  entre `account` e `billing` deixa de existir. Seria preciso escolher, num ADR
+  próprio, entre:
   - o `account` faturar as reservas por comando idempotente, identificado por
     (cliente, corte), e publicar o resultado; o `billing` montaria a fatura a
     partir desse resultado;
@@ -68,15 +70,17 @@ o mais fácil, e não o que tem motivo, seria arquitetura por conveniência.
 
 ### `InvoiceClosed` como evento de integração
 
-- Hoje o evento é um record Java, serializado no `event_publication` do mesmo
-  banco e entregue a listeners do mesmo processo (ADR-002). Fora do processo,
-  ele vira um contrato publicado: esquema explícito, versionado e compatível
-  para trás, documentado fora do código Java.
-- O registro de eventos passaria a ser o outbox do serviço: o evento continua
-  gravado na transação do fechamento, e um publicador externo o entrega a um
-  broker. O broker não existe hoje e só entraria com a extração.
-- `payment` e `notification` passariam a consumir do broker, não de um
-  listener local.
+- A issue #8 já externaliza `InvoiceClosed` para o Kafka local/CI: contrato
+  JSON v1 explícito, tópico `invoice-closed.v1`, chave `invoiceId`, grupos
+  separados para `payment` e `notification`. Os consumidores são idempotentes e
+  a entrega é pelo menos uma vez.
+- A externalização continua dentro do monólito modular. O registro do Modulith
+  grava a publicação na transação do fechamento; o envio ao broker ocorre
+  depois do commit. Isso não cria um serviço separado nem afirma administração
+  ou alta disponibilidade de cluster em produção.
+- Uma extração real ainda exigiria decidir propriedade do outbox e do broker,
+  compatibilidade/gestão do contrato entre deploys, observabilidade
+  distribuída, redrive operacional da DLT e consistência entre os dois serviços.
 
 ### Idempotência
 
@@ -89,10 +93,10 @@ o mais fácil, e não o que tem motivo, seria arquitetura por conveniência.
 
 ### Observabilidade
 
-- O trace hoje atravessa o fechamento, o `BillCycle` e o listener assíncrono no
-  mesmo processo (`TracingJourneyIT`). Com dois serviços, o contexto do trace
-  teria de ir no cabeçalho da chamada HTTP e nos metadados da mensagem, para a
-  jornada continuar num trace só.
+- O trace atravessa o fechamento, o `BillCycle` e os listeners Kafka no mesmo
+  processo, com observação Kafka habilitada (`TracingJourneyIT`). Com dois
+  serviços, seria necessário validar a propagação de contexto entre processos
+  e coletores independentes.
 - As métricas `credit.invoice.closings` e `credit.events.rejected` continuam
   válidas. Passam a ser necessárias também a fila de mensagens não entregues e
   o atraso entre fechamento e consumo, porque deixa de haver commit único.

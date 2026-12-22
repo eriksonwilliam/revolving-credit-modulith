@@ -14,8 +14,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 /** Jornada inteira: cadastro, limite, compras, fechamento e fatura a pagar registrada por evento. */
 class PaymentFlowIT extends PurchaseIntegrationTest {
 
-    private static final String DO_PAYMENT = "listener_id like '%InvoiceClosedListener%'";
-
     @Autowired
     private CloseInvoice closeInvoice;
 
@@ -29,8 +27,8 @@ class PaymentFlowIT extends PurchaseIntegrationTest {
 
         var fatura = closeInvoice.execute(cliente, corte);
 
-        await().atMost(ESPERA).until(() -> count("select count(*) from event_publication where " + DO_PAYMENT
-                + " and status = 'COMPLETED'") == 1);
+        await().atMost(ESPERA).until(() -> count(
+                "select count(*) from payable_invoice where invoice_id = '" + fatura.id().value() + "'") == 1);
         var registro = jdbc.sql("select amount_due, purchase_count from payable_invoice where invoice_id = :id")
                 .param("id", fatura.id().value()).query().singleRow();
         assertThat(registro.get("amount_due")).isEqualTo(new BigDecimal("350.50"));
@@ -49,8 +47,8 @@ class PaymentFlowIT extends PurchaseIntegrationTest {
         closeInvoice.execute(cliente, corte);
         closeInvoice.execute(cliente, corte);
 
-        await().atMost(ESPERA).until(() -> count("select count(*) from event_publication where " + DO_PAYMENT
-                + " and status = 'COMPLETED'") == 1);
+        await().atMost(ESPERA).until(() -> count(
+                "select count(*) from payable_invoice where customer_id = '" + cliente + "'") == 1);
         assertThat(count("select count(*) from payable_invoice where customer_id = '" + cliente + "'"))
                 .isEqualTo(1);
     }

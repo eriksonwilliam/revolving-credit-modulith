@@ -1,10 +1,11 @@
 /**
  * Módulo Notification.
  *
- * <p>Reage a eventos públicos dos outros módulos ({@code CreditLimitApproved},
- * {@code InvoiceClosed}, {@code PaymentApplied}) e grava um registro auditável
- * de cada notificação, idempotente por tipo e id de origem. Não tem regra de
- * negócio e não consulta nenhum outro módulo: usa só o que vem no evento.
+ * <p>Reage a {@code CreditLimitApproved} e {@code PaymentApplied} como eventos
+ * Modulith internos, e a {@code InvoiceClosed} pelo grupo Kafka
+ * {@code notification}. Grava um registro auditável por notificação,
+ * idempotente por tipo e id de origem. Não tem regra de negócio e usa só os
+ * contratos públicos recebidos.
  *
  * <p>Sem envio real de e-mail, SMS ou push e sem dados pessoais no registro:
  * limitação explícita desta versão. É dono da tabela {@code notification}.

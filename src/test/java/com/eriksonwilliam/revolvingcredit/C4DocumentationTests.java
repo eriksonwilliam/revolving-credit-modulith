@@ -22,7 +22,7 @@ import org.springframework.modulith.core.DependencyType;
  * O C4 em {@code docs/architecture/c4.md} é escrito à mão; este teste o prende ao
  * código. Os módulos e as setas entre eles têm que ser os do Spring Modulith, os
  * contêineres têm que ser os serviços do {@code docker-compose.yml}, e nenhum
- * componente que não existe (broker, fila, microsserviço) pode aparecer.
+ * componente que não existe (fila externa, microsserviço) pode aparecer.
  */
 class C4DocumentationTests {
 
@@ -37,7 +37,7 @@ class C4DocumentationTests {
             Pattern.compile("mod_([a-z0-9]+)\\s*--\\s*\"[^\"]*\"\\s*-->\\s*mod_([a-z0-9]+)");
     private static final Pattern COMPOSE_SERVICE = Pattern.compile("^  ([a-z][a-z0-9-]*):\\s*$");
 
-    private static final List<String> NONEXISTENT = List.of("kafka", "rabbit", "broker", "sqs", "pulsar",
+    private static final List<String> NONEXISTENT = List.of("rabbit", "sqs", "pulsar",
             "fila", "queue", "microsservi", "microservice", "redis");
 
     private final ApplicationModules modules = ApplicationModules.of(RevolvingCreditApplication.class);
@@ -137,7 +137,7 @@ class C4DocumentationTests {
             }
         }
 
-        assertThat(servicos).containsExactlyInAnyOrder("app", "jwks", "postgres");
+        assertThat(servicos).containsExactlyInAnyOrder("app", "jwks", "kafka", "postgres");
         assertThat(nodes(containerDiagram(), "ctr")).isEqualTo(servicos);
     }
 

@@ -25,10 +25,10 @@ System_Boundary("RevolvingCreditApplication_boundary", "RevolvingCreditApplicati
 
 }
 
-Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "depends on", $techn="", $tags="", $link="")
 Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.CreditLine, "listens to", $techn="", $tags="", $link="")
 Rel(RevolvingCreditApplication.RevolvingCreditApplication.Notification, RevolvingCreditApplication.RevolvingCreditApplication.Payment, "listens to", $techn="", $tags="", $link="")
-Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "depends on", $techn="", $tags="", $link="")
 
 SHOW_LEGEND(true)
 hide stereotypes

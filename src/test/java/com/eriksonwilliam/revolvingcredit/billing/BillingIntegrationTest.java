@@ -9,29 +9,17 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Import;
 
 /**
  * Base dos testes de integração do billing: a mesma jornada real do purchase
- * (cadastro → aprovação → conta → compras), mais um consumidor simulado de
- * {@link InvoiceClosed} para observar o registro de publicação.
+ * (cadastro → aprovação → conta → compras).
  */
-@Import(BillingTestConfiguration.class)
 abstract class BillingIntegrationTest extends PurchaseIntegrationTest {
 
-    protected static final String DO_FECHAMENTO = "event_type = '" + InvoiceClosed.class.getName() + "'"
-            + " and listener_id like '%InvoiceClosedProbe%'";
+    protected static final String DO_FECHAMENTO = "event_type = '" + InvoiceClosed.class.getName() + "'";
 
     @Autowired
     protected CloseInvoice closeInvoice;
-
-    @Autowired
-    protected InvoiceClosedProbe invoiceClosedConsumer;
-
-    @BeforeEach
-    void limparConsumidor() {
-        invoiceClosedConsumer.reset();
-    }
 
     /** Instante já passado, na precisão do banco, com a garantia de que o relógio andou depois dele. */
     protected static Instant corteAgora() {

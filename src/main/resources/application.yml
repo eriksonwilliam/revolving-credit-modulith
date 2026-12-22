@@ -16,6 +16,18 @@ spring:
       max-lifetime: 1800000
       # Sessão em UTC independente do fuso do host.
       connection-init-sql: SET TIME ZONE 'UTC'
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      retries: 3
+      properties:
+        delivery.timeout.ms: 60000
+    consumer:
+      auto-offset-reset: earliest
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
   flyway:
     enabled: true
     locations: classpath:db/migration

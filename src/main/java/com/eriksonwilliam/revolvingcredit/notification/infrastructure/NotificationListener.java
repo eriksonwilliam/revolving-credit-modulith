@@ -1,11 +1,13 @@
 package com.eriksonwilliam.revolvingcredit.notification.infrastructure;
 
-import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
+import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosedV1Payload;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
 import com.eriksonwilliam.revolvingcredit.notification.application.RecordNotification;
 import com.eriksonwilliam.revolvingcredit.notification.application.RecordNotificationCommand;
 import com.eriksonwilliam.revolvingcredit.notification.domain.NotificationKind;
 import com.eriksonwilliam.revolvingcredit.payment.PaymentApplied;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.annotation.RetryableTopic;
 import org.springframework.modulith.events.ApplicationModuleListener;
 
 /**
@@ -13,10 +15,10 @@ import org.springframework.modulith.events.ApplicationModuleListener;
  * de uso. É o único ponto do módulo que conhece outros módulos, e só pelos
  * eventos do pacote raiz.
  *
- * <p>Cada método é um consumidor próprio no Event Publication Registry: roda
- * depois do commit da origem, em outra thread e transação própria. A versão do
- * evento é só registrada, porque a notificação usa apenas identificadores e
- * instantes, que as versões futuras mantêm por serem aditivas.
+ * <p>Os eventos internos são processados depois do commit da origem. A versão
+ * do evento é só registrada, porque a notificação usa apenas identificadores e
+ * instantes, que as versões futuras mantêm por serem aditivas. {@code InvoiceClosed}
+ * chega pelo grupo Kafka deste módulo.
  */
 class NotificationListener {
 
@@ -32,8 +34,10 @@ class NotificationListener {
                 event.creditLineId(), event.customerId(), event.version(), event.occurredAt()));
     }
 
-    @ApplicationModuleListener
-    public void on(InvoiceClosed event) {
+    @RetryableTopic(attempts = "4", retryTopicSuffix = ".notification.retry",
+            dltTopicSuffix = ".notification.DLT")
+    @KafkaListener(topics = "invoice-closed.v1", groupId = "notification")
+    public void on(InvoiceClosedV1Payload event) {
         recordNotification.execute(new RecordNotificationCommand(NotificationKind.INVOICE_CLOSED,
                 event.invoiceId(), event.customerId(), event.version(), event.occurredAt()));
     }

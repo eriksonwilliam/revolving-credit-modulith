@@ -77,7 +77,7 @@ jobs:
           bash scripts/generate-auth-material.sh "$auth_dir" >/dev/null
           cat "$auth_dir/auth.env" >> "$GITHUB_ENV"
 
-      - name: Subir PostgreSQL, JWKS e aplicação
+      - name: Subir PostgreSQL, JWKS, Kafka e aplicação
         run: docker compose up -d --build --wait
 
       - name: Prontidão com banco conectado
@@ -97,7 +97,7 @@ jobs:
             'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F : -c "select version, success from flyway_schema_history order by installed_rank"' \
             | paste -sd, - | grep -qx '1:t,2:t,3:t,4:t,5:t,6:t,7:t,8:t,9:t,10:t,11:t,12:t,13:t'
 
-      - name: Jornada completa por HTTP
+      - name: Jornada HTTP e evento confirmado pelo Kafka
         run: bash scripts/smoke-journey.sh http://localhost:8080
 
       - name: API publicada só em 127.0.0.1

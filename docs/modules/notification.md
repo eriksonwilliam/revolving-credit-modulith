@@ -36,17 +36,19 @@ lista por exigência do Spring Modulith, mas o módulo não usa nenhum tipo dele
 
 ## Fluxo
 
-Cada método de `NotificationListener` é um consumidor próprio no Event
-Publication Registry: roda depois do commit da origem, de forma assíncrona e na
-sua própria transação, e não interfere nos outros consumidores do mesmo evento.
+`CreditLimitApproved` e `PaymentApplied` continuam como listeners internos do
+Spring Modulith. `InvoiceClosed` chega pelo Kafka no grupo `notification`,
+independente do grupo `payment`.
 
 ```
-evento → NotificationListener → RecordNotification
+evento interno ou Kafka → NotificationListener → RecordNotification
        → INSERT ... ON CONFLICT (kind, source_id) DO NOTHING
 ```
 
-A reentrega do mesmo evento não duplica nem altera o registro. Falha transitória
-deixa a publicação `FAILED`, sem nova tentativa automática (issue #12).
+A reentrega do mesmo evento não duplica nem altera o registro. O tópico Kafka é
+`invoice-closed.v1`, com chave `invoiceId`; falhas do grupo têm quatro
+tentativas totais e depois vão para `invoice-closed.v1.notification.DLT`. Não
+há redrive automático da DLT. Os demais eventos não são externalizados.
 
 **Sabotagem feita para validar o teste:** com
 `ON CONFLICT ... DO UPDATE SET recorded_at = excluded.recorded_at`,
@@ -66,5 +68,6 @@ as tabelas de origem são de outros módulos.
 |---|---|---|
 | `NotificationTest` | unitário | campos obrigatórios |
 | `RecordNotificationTest` | unitário | registro com o instante do relógio, reentrega sem duplicar nem alterar, mesma origem em tipos diferentes |
-| `NotificationModuleIT` | módulo | `@ApplicationModuleTest` standalone, sem beans de outros módulos: os três eventos geram notificação; reentrega não duplica nem altera |
+| `NotificationModuleIT` | módulo | `@ApplicationModuleTest` standalone: listeners internos geram notificações e repetição não duplica |
 | `NotificationFlowIT` | integração | jornada real: aprovação, fechamento e pagamento geram uma notificação cada |
+| `InvoiceClosedKafkaIT` | integração | Testcontainers PostgreSQL + Kafka: `InvoiceClosed` chega pelo grupo e mensagem duplicada não cria segunda linha |

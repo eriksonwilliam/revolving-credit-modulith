@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Smoke da jornada por HTTP contra a aplicação em execução (docker compose).
-# Usa bash, curl e openssl: cadastro, limite, compra, fechamento, pagamento,
-# repetição idempotente do pagamento, conta quitada e isolamento por dono.
+# Smoke da jornada contra a aplicação em execução (docker compose).
+# Além do fluxo HTTP, verifica que o Modulith confirmou a publicação no Kafka
+# e que os dois grupos consumidores persistiram seus efeitos.
 #
 # Exige AUTH_PRIVATE_KEY, AUTH_KID e AUTH_ISSUER_URI (veja generate-auth-material.sh).
 # Uso: scripts/smoke-journey.sh [url-base]   (padrão: http://localhost:8080)
@@ -28,6 +28,11 @@ requisicao() {
   [ -n "${3:-}" ] && args+=(-d "$3")
   [ -n "${4:-}" ] && args+=(-H "$4")
   curl "${args[@]}"
+}
+
+consulta_db() {
+  docker compose exec -T postgres sh -c \
+    'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -c "$1"' -- "$1"
 }
 
 # esperar STATUS MÉTODO CAMINHO [CORPO] [CABEÇALHO]: repete até o status; a linha e a conta abrem por evento.
@@ -65,6 +70,16 @@ corte=$(date -u +%Y-%m-%dT%H:%M:%S.%6NZ)
 fatura=$(esperar 200 POST /invoices "{\"customerId\":\"$cliente\",\"cycleEnd\":\"$corte\"}" | campo invoiceId)
 esperar 200 GET "/payable-invoices/$fatura" >/dev/null
 echo "fatura $fatura fechada e registrada para pagamento"
+
+for _ in $(seq 1 "$TENTATIVAS"); do
+  publicacao=$(consulta_db "select count(*) from event_publication where event_type = 'com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed' and serialized_event like '%$fatura%' and status = 'COMPLETED'" | tr -d '[:space:]')
+  notificacao=$(consulta_db "select count(*) from notification where kind = 'INVOICE_CLOSED' and source_id = '$fatura'" | tr -d '[:space:]')
+  if [ "$publicacao" = "1" ] && [ "$notificacao" = "1" ]; then break; fi
+  sleep 1
+done
+[ "$publicacao" = "1" ] || falhar "Kafka não confirmou a publicação de InvoiceClosed"
+[ "$notificacao" = "1" ] || falhar "grupo notification não registrou InvoiceClosed"
+echo "InvoiceClosed confirmado pelo Kafka e processado pelos grupos payment e notification"
 
 chave=$(uuid)
 pagamento="{\"invoiceId\":\"$fatura\",\"amount\":400.00,\"currency\":\"BRL\"}"

@@ -1,23 +1,26 @@
 package com.eriksonwilliam.revolvingcredit.payment.infrastructure;
 
-import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
+import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosedV1Payload;
 import com.eriksonwilliam.revolvingcredit.payment.application.RegisterPayableInvoice;
 import com.eriksonwilliam.revolvingcredit.payment.application.RegisterPayableInvoice.Outcome;
 import com.eriksonwilliam.revolvingcredit.payment.application.RegisterPayableInvoiceCommand;
+import com.eriksonwilliam.revolvingcredit.shared.Money;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.annotation.RetryableTopic;
 
 /**
  * Adapter de entrada: traduz o evento público do {@code billing} para o caso de
  * uso. É o único ponto do módulo que conhece o {@code billing}.
  *
- * <p>Roda depois do commit do fechamento, em outra thread e transação própria.
+ * <p>Consome do grupo {@code payment} depois da publicação de {@code InvoiceClosed}.
  * Evento inválido não grava a fatura: o caso de uso guarda a recusa em
- * {@code payment_rejected_event} e a publicação conclui, em vez de ficar
- * falhando a cada reenvio. Exceção aqui é só falha transitória.
+ * {@code payment_rejected_event} e o offset conclui, em vez de ficar falhando a
+ * cada reentrega. Falhas de processamento passam por retry limitado e depois
+ * seguem para o tópico de mortos do grupo.
  */
 class InvoiceClosedListener {
 
@@ -42,11 +45,13 @@ class InvoiceClosedListener {
      * WARN com tipo e id de origem, sem pilha. Cada entrega recusada conta uma vez,
      * inclusive a reentrega do mesmo evento.
      */
-    @ApplicationModuleListener
-    public void on(InvoiceClosed event) {
+    @RetryableTopic(attempts = "4", retryTopicSuffix = ".payment.retry", dltTopicSuffix = ".payment.DLT")
+    @KafkaListener(topics = "invoice-closed.v1", groupId = "payment")
+    public void on(InvoiceClosedV1Payload event) {
         var outcome = registerPayableInvoice.execute(new RegisterPayableInvoiceCommand(event.invoiceId(),
-                event.customerId(), event.cycleEnd(), event.total(), event.purchaseCount(), event.occurredAt(),
-                event.version()));
+                event.customerId(), event.cycleEnd(),
+                Money.ofExact(event.total().amount(), event.total().currency()), event.purchaseCount(),
+                event.occurredAt(), event.version()));
         if (outcome == Outcome.REJECTED) {
             rejected.increment();
             LOG.warn("Evento {} recusado e registrado para auditoria: invoiceId={}, version={}",

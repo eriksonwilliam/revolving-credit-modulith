@@ -3,7 +3,6 @@ package com.eriksonwilliam.revolvingcredit.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.eriksonwilliam.revolvingcredit.TestcontainersConfiguration;
-import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
 import com.eriksonwilliam.revolvingcredit.creditline.CreditLimitApproved;
 import com.eriksonwilliam.revolvingcredit.creditline.application.ApproveCreditLimit;
@@ -89,17 +88,6 @@ class NotificationModuleIT {
                     assertThat(((Timestamp) registro.get("recorded_at")).toInstant())
                             .isAfterOrEqualTo(evento.occurredAt());
                 });
-    }
-
-    @Test
-    void faturaFechadaGeraNotificacao(Scenario scenario) {
-        var corte = agora();
-        var evento = new InvoiceClosed(UUID.randomUUID(), UUID.randomUUID(), corte, brl("400"), 2,
-                corte.plusSeconds(1));
-
-        scenario.publish(evento)
-                .andWaitForStateChange(() -> notificacao("INVOICE_CLOSED", evento.invoiceId()))
-                .andVerify(registro -> assertThat(registro.get("customer_id")).isEqualTo(evento.customerId()));
     }
 
     @Test

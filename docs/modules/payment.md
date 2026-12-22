@@ -2,8 +2,8 @@
 
 ## Responsabilidade
 
-1. Registra a fatura a pagar a partir do evento `InvoiceClosed` do `billing`,
-   de forma idempotente pelo id da fatura.
+1. Registra a fatura a pagar a partir do tópico `invoice-closed.v1` (grupo
+   `payment`), de forma idempotente pelo id da fatura.
 2. Recebe pagamentos, totais ou parciais, sobre a fatura a pagar. Cada
    pagamento reduz o saldo devedor da conta pela API pública do `account`
    (`AccountPayments`), **na mesma transação**: o disponível sobe pelo valor
@@ -26,7 +26,7 @@ payment/
 │                         portas PayableInvoiceRepository, InvoicePaymentRepository,
 │                         RejectedEventRepository, PaymentIdGenerator; erros tipados
 │                         PayableInvoiceNotFoundException, PaymentKeyConflictException
-└── infrastructure/       adapters JDBC, InvoiceClosedListener, configuração;
+└── infrastructure/       adapters JDBC, InvoiceClosedListener Kafka, configuração;
                           web/ com PaymentController e PaymentErrorHandler
 ```
 
@@ -125,7 +125,7 @@ inexistente, 409 chave com outros dados, 422 acima do saldo ou outra moeda. Ver
 
 ## Registro da fatura a pagar
 
-`InvoiceClosedListener` → `RegisterPayableInvoice` →
+`InvoiceClosedListener` (Kafka, grupo `payment`) → `RegisterPayableInvoice` →
 `INSERT ... ON CONFLICT (invoice_id) DO NOTHING`, **nunca** `DO UPDATE`: a
 reentrega do mesmo evento não duplica o registro nem altera o valor; vale o
 primeiro.
@@ -141,17 +141,19 @@ Sabotagem da fase 3: com `DO UPDATE SET amount_due = ...`,
 | Total não negativo (zero é aceito: fatura vazia) | `PayableInvoice` | `amountDue` |
 | Quantidade de compras não negativa | `PayableInvoice` | `purchaseCount` |
 | Cliente presente | `PayableInvoice` | campo ausente |
-| Moeda ISO 4217 | tipo `Money` | o evento nem desserializa; a publicação fica `FAILED` |
+| Moeda ISO 4217 | `Money.ofExact` no adapter | falha de consumo; após quatro tentativas vai para `invoice-closed.v1.payment.DLT` |
 
 Um evento que desserializa mas é inválido **não grava a fatura**: grava uma
 linha em `payment_rejected_event` (tipo, id de origem, motivo, data) e a
-publicação **conclui**. Assim um evento que nunca vai passar não fica falhando
-a cada reenvio. A recusa é idempotente pela chave `(event_type, source_id)`.
+mensagem é confirmada pelo grupo, sem retry. Assim um evento que nunca vai
+passar não fica falhando a cada reentrega. A recusa é idempotente pela chave
+`(event_type, source_id)`.
 
-> **Limitação:** falha transitória (banco fora, por exemplo) deixa a
-> publicação `FAILED`, sem nova tentativa automática. O reenvio é por
-> reinicialização ou por `FailedEventPublications.resubmit(...)`. Política de
-> retry fica para a issue #12.
+Falhas técnicas do consumidor têm quatro tentativas totais (uma inicial e três
+retries não bloqueantes); depois, a mensagem vai para
+`invoice-closed.v1.payment.DLT`. Não há redrive automático da DLT. A publicação
+no registry confirma apenas que o broker aceitou a mensagem; não rastreia este
+grupo.
 
 ## Persistência
 
@@ -175,7 +177,8 @@ Nenhuma FK para tabelas de outros módulos.
 | `PayableInvoiceTest` | unitário | invariantes, pagamento parcial e total, acima do saldo, status, propriedade: sequência aleatória de pagamentos nunca passa do devido |
 | `PayInvoiceTest` | unitário | pagamento novo, repetição com os mesmos dados, conflito, fatura inexistente, entrada inválida |
 | `RegisterPayableInvoiceTest` | unitário | registro, reentrega, versões 0 e 2 e total negativo recusados com registro da recusa |
-| `PaymentModuleIT` | módulo | `@ApplicationModuleTest` standalone: evento válido registra; inválido grava a recusa e conclui a publicação; reentrega de inválido não duplica a recusa; moeda fora da ISO 4217 não desserializa |
+| `PaymentModuleIT` | módulo | `@ApplicationModuleTest` standalone: caso de uso registra, valida, audita recusas e deduplica |
 | `PaymentIT` | integração | parcial seguido de total libera o limite pelo valor pago; mesma chave não baixa duas vezes; conflito; acima do saldo; fatura quitada; inexistente; mais de 2 casas; pagamento e publicação na mesma transação |
 | `PaymentConcurrencyIT` | concorrência | mesma chave em pedidos simultâneos baixa uma vez; pagamentos simultâneos nunca passam do saldo; pagamentos durante o fechamento de novo ciclo mantêm os totais; pagamento que espera o fechamento é aplicado depois sem perder efeito |
 | `PaymentFlowIT` | integração | jornada do cadastro à fatura a pagar; fechamento repetido não gera segundo registro |
+| `InvoiceClosedKafkaIT` | integração | Testcontainers PostgreSQL + Kafka: tópico e chave, consumo idempotente, DLT e progresso após falha |

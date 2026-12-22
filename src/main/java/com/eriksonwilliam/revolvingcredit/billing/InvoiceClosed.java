@@ -4,13 +4,14 @@ import com.eriksonwilliam.revolvingcredit.shared.Money;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.modulith.events.Externalized;
 
 /**
  * Contrato público: a fatura de um ciclo foi fechada.
  *
- * <p>Publicado uma única vez por fatura, na mesma transação do fechamento. Não
- * carrega as compras nem dados pessoais: quem precisar dos itens consulta o
- * dono, numa fase futura.
+ * <p>Registrado na mesma transação do fechamento e externalizado após o commit.
+ * Não carrega as compras nem dados pessoais: quem precisar dos itens consulta
+ * o dono, numa fase futura.
  *
  * <p>Evolução: mudanças só aditivas. Uma mudança incompatível vira um novo
  * {@code version}, e consumidores devem recusar versões que não conhecem.
@@ -23,6 +24,7 @@ import java.util.UUID;
  * @param occurredAt instante do fechamento, em UTC
  * @param version versão do contrato
  */
+@Externalized("invoice-closed.v1::#{#this.invoiceId().toString()}")
 public record InvoiceClosed(UUID invoiceId, UUID customerId, Instant cycleEnd, Money total, int purchaseCount,
         Instant occurredAt, int version) {
 

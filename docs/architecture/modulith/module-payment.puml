@@ -29,7 +29,7 @@ Rel(RevolvingCreditApplication.RevolvingCreditApplication.Account, RevolvingCred
 Rel(RevolvingCreditApplication.RevolvingCreditApplication.Billing, RevolvingCreditApplication.RevolvingCreditApplication.Account, "uses", $techn="", $tags="", $link="")
 Rel(RevolvingCreditApplication.RevolvingCreditApplication.Billing, RevolvingCreditApplication.RevolvingCreditApplication.Shared, "depends on", $techn="", $tags="", $link="")
 Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Account, "uses", $techn="", $tags="", $link="")
-Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "listens to", $techn="", $tags="", $link="")
+Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Billing, "depends on", $techn="", $tags="", $link="")
 Rel(RevolvingCreditApplication.RevolvingCreditApplication.Payment, RevolvingCreditApplication.RevolvingCreditApplication.Shared, "depends on", $techn="", $tags="", $link="")
 
 SHOW_LEGEND(true)

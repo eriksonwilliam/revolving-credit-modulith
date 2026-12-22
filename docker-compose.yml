@@ -6,6 +6,7 @@
 #                           Saúde em /actuator/health (pública), Swagger UI em /docs.
 #   18080 (JWKS_PORT)    -> JWKS público do smoke, só em 127.0.0.1.
 #   5432 (POSTGRES_PORT) -> PostgreSQL, só em 127.0.0.1, para o perfil local
+#   9092 (KAFKA_PORT)    -> Kafka local, só em 127.0.0.1
 name: revolving-credit
 
 services:
@@ -49,6 +50,33 @@ services:
       - backend
     restart: unless-stopped
 
+  kafka:
+    image: apache/kafka-native:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      - backend
+    restart: unless-stopped
+
   app:
     build: .
     image: revolving-credit-modulith:local
@@ -57,10 +85,13 @@ services:
         condition: service_healthy
       jwks:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-revolving_credit}
       DB_USERNAME: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AUTH_ISSUER_URI: ${AUTH_ISSUER_URI:-http://revolving-credit.local/issuer}
       AUTH_JWK_SET_URI: ${AUTH_JWK_SET_URI:-http://jwks/jwks.json}
       TZ: UTC

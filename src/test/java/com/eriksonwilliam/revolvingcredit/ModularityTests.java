@@ -21,6 +21,7 @@ import com.eriksonwilliam.revolvingcredit.account.application.BillCycle;
 import com.eriksonwilliam.revolvingcredit.account.application.ReserveLimit;
 import com.eriksonwilliam.revolvingcredit.account.domain.Account;
 import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosed;
+import com.eriksonwilliam.revolvingcredit.billing.InvoiceClosedV1Payload;
 import com.eriksonwilliam.revolvingcredit.billing.application.CloseInvoice;
 import com.eriksonwilliam.revolvingcredit.billing.domain.Invoice;
 import com.eriksonwilliam.revolvingcredit.notification.application.RecordNotification;
@@ -146,6 +147,7 @@ class ModularityTests {
         var billing = modules.getModuleByName("billing").orElseThrow();
 
         assertThat(billing.isExposed(InvoiceClosed.class)).isTrue();
+        assertThat(billing.isExposed(InvoiceClosedV1Payload.class)).isTrue();
         assertThat(billing.isExposed(Invoice.class)).isFalse();
         assertThat(billing.isExposed(CloseInvoice.class)).isFalse();
     }

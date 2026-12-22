@@ -16,6 +16,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
@@ -30,12 +31,16 @@ class CustomerEventRecoveryIT {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(TestcontainersConfiguration.POSTGRES_IMAGE);
 
+    @Container
+    static final KafkaContainer KAFKA = new KafkaContainer(TestcontainersConfiguration.KAFKA_IMAGE);
+
     private static ConfigurableApplicationContext iniciar(boolean republicarAoSubir) {
         return new SpringApplicationBuilder(RevolvingCreditApplication.class, RestartProbe.class)
                 .run("--spring.profiles.active=test",
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.username=" + POSTGRES.getUsername(),
                         "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
                         "--server.port=0",
                         "--app.security.issuer-uri=" + TestJwtSupport.ISSUER,
                         "--app.security.jwk-set-uri=" + TestJwtSupport.JWKS_URI,

@@ -10,8 +10,9 @@
  * <p>Não calcula juros, multa, tarifa nem qualquer encargo: limitação explícita
  * desta versão.
  *
- * <p>API publicada: somente o evento {@code InvoiceClosed}, no pacote raiz. Usa
- * só a API pública do {@code account} (a porta {@code AccountBilling}).
+ * <p>API publicada: o evento {@code InvoiceClosed} e seu contrato de transporte
+ * {@code InvoiceClosedV1Payload}, ambos no pacote raiz. Usa só a API pública do
+ * {@code account} (a porta {@code AccountBilling}).
  * {@code shared} é declarado porque o Spring Modulith exige listar também
  * módulos abertos quando a lista é explícita.
  */

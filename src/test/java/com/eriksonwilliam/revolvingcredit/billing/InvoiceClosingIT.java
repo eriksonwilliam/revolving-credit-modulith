@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.modulith.events.FailedEventPublications;
-import org.springframework.modulith.events.ResubmissionOptions;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Fechamento de fatura ponta a ponta contra PostgreSQL real. */
@@ -22,9 +20,6 @@ class InvoiceClosingIT extends BillingIntegrationTest {
 
     @Autowired
     private TransactionTemplate transaction;
-
-    @Autowired
-    private FailedEventPublications failedPublications;
 
     private static Money brl(String valor) {
         return Money.of(new BigDecimal(valor), "BRL");
@@ -61,9 +56,12 @@ class InvoiceClosingIT extends BillingIntegrationTest {
         assertThat(valor(cliente, "reserved_amount")).isEqualTo(new BigDecimal("30.00"));
         assertThat(valor(cliente, "available")).isEqualTo(disponivelAntes).isEqualTo(new BigDecimal("570.00"));
 
-        await().atMost(ESPERA).until(() -> invoiceClosedConsumer.received().size() == 1);
-        assertThat(invoiceClosedConsumer.received().getFirst()).isEqualTo(new InvoiceClosed(
-                fatura.id().value(), cliente, corte, brl("400.00"), 3, fatura.closedAt()));
+        await().atMost(ESPERA).untilAsserted(() -> {
+            assertThat(count("select count(*) from payable_invoice where invoice_id = '"
+                    + fatura.id().value() + "'")).isEqualTo(1);
+            assertThat(count("select count(*) from notification where kind = 'INVOICE_CLOSED' and source_id = '"
+                    + fatura.id().value() + "'")).isEqualTo(1);
+        });
     }
 
     @Test
@@ -76,9 +74,14 @@ class InvoiceClosingIT extends BillingIntegrationTest {
         assertThat(cabecalho(fatura.id().value()).get("purchase_count")).isEqualTo(0);
         assertThat(comprasNaFatura(fatura.id().value())).isEmpty();
         assertThat(valor(cliente, "outstanding_balance")).isEqualTo(new BigDecimal("0.00"));
-        await().atMost(ESPERA).until(() -> invoiceClosedConsumer.received().size() == 1);
-        assertThat(invoiceClosedConsumer.received().getFirst().total()).isEqualTo(brl("0.00"));
-        assertThat(invoiceClosedConsumer.received().getFirst().purchaseCount()).isZero();
+        await().atMost(ESPERA).untilAsserted(() -> {
+            assertThat(count("select count(*) from payable_invoice where invoice_id = '"
+                    + fatura.id().value() + "'")).isEqualTo(1);
+            assertThat(count("select count(*) from notification where kind = 'INVOICE_CLOSED' and source_id = '"
+                    + fatura.id().value() + "'")).isEqualTo(1);
+        });
+        assertThat(count("select count(*) from payable_invoice where invoice_id = '" + fatura.id().value()
+                + "' and amount_due = 0 and purchase_count = 0")).isEqualTo(1);
     }
 
     @Test
@@ -87,8 +90,6 @@ class InvoiceClosingIT extends BillingIntegrationTest {
         comprar(cliente, "100");
         var corte = corteAgora();
         var primeira = closeInvoice.execute(cliente, corte);
-        await().atMost(ESPERA).until(() -> invoiceClosedConsumer.received().size() == 1);
-
         var segunda = closeInvoice.execute(cliente, corte);
 
         assertThat(segunda.id()).isEqualTo(primeira.id());
@@ -171,28 +172,6 @@ class InvoiceClosingIT extends BillingIntegrationTest {
 
         assertThat(publicacoesAntesDoRollback[0]).isEqualTo(1);
         assertSemEfeito(cliente, "100.00");
-        assertThat(invoiceClosedConsumer.received()).isEmpty();
-    }
-
-    @Test
-    void falhaDoConsumidorMantemAFaturaEPermiteReenvio() {
-        var cliente = clienteComLimite("1000");
-        comprar(cliente, "123.45");
-        invoiceClosedConsumer.failing(true);
-
-        var fatura = closeInvoice.execute(cliente, corteAgora());
-
-        await().atMost(ESPERA).untilAsserted(() -> assertThat(publicacao().get("status")).isEqualTo("FAILED"));
-        assertThat(faturas(cliente)).isEqualTo(1);
-
-        invoiceClosedConsumer.failing(false);
-        failedPublications.resubmit(ResubmissionOptions.defaults());
-
-        // O reenvio desserializa o evento do registro: Money e instantes precisam voltar iguais.
-        await().atMost(ESPERA).until(() -> invoiceClosedConsumer.received().size() == 1);
-        assertThat(invoiceClosedConsumer.received().getFirst()).isEqualTo(new InvoiceClosed(
-                fatura.id().value(), cliente, fatura.cycleEnd(), brl("123.45"), 1, fatura.closedAt()));
-        await().atMost(ESPERA).untilAsserted(() -> assertThat(publicacao().get("status")).isEqualTo("COMPLETED"));
     }
 
     @Test
@@ -201,7 +180,6 @@ class InvoiceClosingIT extends BillingIntegrationTest {
 
         closeInvoice.execute(cliente, corteAgora());
 
-        await().atMost(ESPERA).until(() -> invoiceClosedConsumer.received().size() == 1);
         assertThat((String) publicacao().get("serialized_event"))
                 .contains(cliente.toString())
                 .doesNotContain("Cliente Teste", "@example.com");

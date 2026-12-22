@@ -33,9 +33,12 @@ printf '{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"%s","n":"%s","e":
   "$KID" "$MODULUS" > "$JWKS_FILE"
 chmod 644 "$JWKS_FILE"
 
-# Docker Desktop no Windows só compartilha caminhos nativos (C:/...), não o /tmp do Git Bash.
-# Em Linux/macOS, pwd -W não existe e o fallback mantém o caminho POSIX.
-HOST_DIR=$(cd "$PUBLIC_DIR" && { pwd -W 2>/dev/null || pwd; })
+# Docker Desktop no Windows precisa de caminhos nativos; WSL os converte com wslpath.
+if command -v wslpath >/dev/null 2>&1 && grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
+  HOST_DIR=$(wslpath -m "$PUBLIC_DIR")
+else
+  HOST_DIR=$(cd "$PUBLIC_DIR" && { pwd -W 2>/dev/null || pwd; })
+fi
 
 printf 'JWKS_DIR=%s\nAUTH_PRIVATE_KEY=%s\nAUTH_KID=%s\nAUTH_ISSUER_URI=%s\n' \
   "$HOST_DIR" "$(cd "$DIR" && pwd)/private.pem" "$KID" "$ISSUER" > "$DIR/auth.env"

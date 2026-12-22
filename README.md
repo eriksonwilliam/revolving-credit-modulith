@@ -52,7 +52,7 @@ authorization by owner are implemented in issue #12; see
 | 0 | esqueleto: sete módulos, PostgreSQL, Flyway, CI | concluída |
 | 1 | `customer` (cadastro e evento `CustomerRegistered`) e `creditline` (linha pendente por evento, aprovação e evento `CreditLimitApproved`) | concluída |
 | 2 | `account` (conta aberta por `CreditLimitApproved`, reserva de limite com lock) e `purchase` (autorização e recusa sem efeito colateral) | concluída |
-| 3 | `billing` (fechamento da fatura do ciclo, reserva vira saldo devedor, evento `InvoiceClosed`) e consumidor mínimo no `payment` (fatura a pagar, idempotente) | concluída |
+| 3 | `billing` (fechamento da fatura e evento `InvoiceClosed`, externalizado para Kafka local) com consumidores idempotentes em `payment` e `notification` | concluída |
 | 4 | `payment` (pagamento total e parcial com chave de idempotência, libera limite, evento `PaymentApplied`), `notification` (registro auditável por evento) e API REST mínima com OpenAPI em `/docs` e erros `ProblemDetail` | concluída |
 | 5 | observabilidade: health e metrics no actuator, traces Micrometer/OpenTelemetry na jornada, métricas de negócio, logs sem dado pessoal; diagramas de módulos do Documenter e C4 de contexto e contêineres | concluída |
 | 6 | README completo, ADR-005 (extração futura do `billing`) e preparação da v1.0 | concluída |
@@ -130,6 +130,7 @@ flowchart TB
         end
         ctr_postgres[("<b>postgres</b><br/>[Contêiner: PostgreSQL 18.7]<br/>Tabelas de cada módulo e event_publication,<br/>o registro transacional de eventos")]
         ctr_jwks[("<b>jwks</b><br/>[Contêiner: Nginx; só local/CI]<br/>JWKS público efêmero para validar JWT RS256")]
+        ctr_kafka[("<b>kafka</b><br/>[Contêiner: Apache Kafka; só local/CI]<br/>Broker de nó único para InvoiceClosed v1")]
     end
 
     coletor["<b>Coletor OTLP</b><br/>[Sistema externo, opcional]"]
@@ -139,8 +140,6 @@ flowchart TB
     mod_customer -. "CustomerRegistered" .-> mod_creditline
     mod_creditline -. "CreditLimitApproved" .-> mod_account
     mod_creditline -. "CreditLimitApproved" .-> mod_notification
-    mod_billing -. "InvoiceClosed" .-> mod_payment
-    mod_billing -. "InvoiceClosed" .-> mod_notification
     mod_payment -. "PaymentApplied" .-> mod_notification
 
     mod_purchase -- "reserva limite" --> mod_account
@@ -149,6 +148,7 @@ flowchart TB
 
     ctr_app -- "JDBC; Flyway; eventos gravados<br/>na transação de quem publica" --> ctr_postgres
     ctr_app -- "busca JWKS público (RS256)" --> ctr_jwks
+    ctr_app -. "InvoiceClosed v1; chave invoiceId;<br/>grupos payment e notification" .-> ctr_kafka
     ctr_app -. "OTLP/HTTP, opcional" .-> coletor
 
     classDef pessoa fill:#08427b,stroke:#052e56,color:#ffffff
@@ -158,7 +158,7 @@ flowchart TB
     class chamador pessoa
     class mod_customer,mod_creditline,mod_account,mod_purchase,mod_billing,mod_payment,mod_notification,mod_shared modulo
     class ctr_postgres banco
-    class ctr_jwks,coletor sistemaExterno
+    class ctr_jwks,ctr_kafka,coletor sistemaExterno
 ```
 
 - Contexto, contêineres e legenda completa em
@@ -178,7 +178,7 @@ Cada módulo segue a mesma estrutura hexagonal:
 ├── <API pública>     eventos, portas e exceções que outros módulos podem usar
 ├── domain/           agregado e objetos de valor, sem Spring
 ├── application/      casos de uso e portas
-└── infrastructure/   JDBC, listeners de eventos e configuração dos beans
+└── infrastructure/   JDBC, listeners, adapters Kafka e configuração dos beans
     └── web/          controllers e mapeamento de erros para ProblemDetail
 ```
 
@@ -199,23 +199,37 @@ entre módulos.
 
 ## Catálogo de eventos
 
-Todos os eventos são gravados em `event_publication` na transação de quem
-publica. Os listeners rodam depois do commit, cada um em transação própria, e
-são idempotentes. Detalhes em
+Eventos internos são gravados em `event_publication` na transação de quem
+publica. `InvoiceClosed` também registra a publicação na transação do
+fechamento, mas o Modulith externaliza somente esse evento para o Kafka local;
+os grupos consumidores são independentes e idempotentes. Detalhes em
 [ADR-002](docs/adr/ADR-002-eventos-com-registro-transacional.md) e
 [docs/modules/event-publication-registry.md](docs/modules/event-publication-registry.md).
 
-| Evento | Produtor | Consumidores | Versão |
+| Evento interno | Produtor | Consumidores Modulith | Versão |
 |---|---|---|---|
 | `CustomerRegistered` | `customer` | `creditline` | 1 |
 | `CreditLimitApproved` | `creditline` | `account`, `notification` | 1 |
-| `InvoiceClosed` | `billing` | `payment`, `notification` | 1 |
 | `PaymentApplied` | `payment` | `notification` | 1 |
 
+`InvoiceClosed` segue o contrato JSON v1 em `invoice-closed.v1`, com chave
+`invoiceId`, consumido pelos grupos `payment` e `notification`. A mensagem leva
+somente `invoiceId`, `customerId`, `cycleEnd`, `total.amount`,
+`total.currency`, `purchaseCount`, `occurredAt` e `version`; não inclui nome,
+e-mail ou documento. O consumo é pelo menos uma vez; `payment` usa
+`ON CONFLICT (invoice_id) DO NOTHING` e `notification` usa
+`ON CONFLICT (kind, source_id) DO NOTHING`.
+
 Cada evento carrega `version`. O `payment` recusa uma versão de `InvoiceClosed`
-que não conhece: grava a recusa em `payment_rejected_event` e conclui a
-publicação. A tabela acima é conferida contra os listeners reais e o
-`CURRENT_VERSION` de cada evento por `ReadmeDocumentationTests`.
+que não conhece: grava a recusa em `payment_rejected_event` sem falhar o
+consumo. Falhas técnicas têm quatro tentativas totais por grupo e depois vão
+para o tópico `.payment.DLT` ou `.notification.DLT`. O produtor usa o registro
+transacional do Modulith, com política de abandono após cinco tentativas de
+conclusão; não há reenvio periódico automático enquanto a aplicação está em
+execução. O Kafka de nó único é apenas para desenvolvimento e CI; isso não
+representa operação ou alta disponibilidade de cluster em produção. A tabela
+de eventos internos é conferida contra os listeners Modulith e o
+`CURRENT_VERSION` por `ReadmeDocumentationTests`.
 
 ## Jornada completa
 
@@ -237,7 +251,11 @@ Os passos 2 e 3 dependem de eventos assíncronos. Logo depois do passo anterior,
 a resposta pode ser `404` por um instante; o
 [`scripts/smoke-journey.sh`](scripts/smoke-journey.sh) repete a chamada até o
 status esperado. Esse script percorre a jornada inteira, inclusive a repetição
-idempotente do pagamento, e roda na CI contra o Docker Compose.
+idempotente do pagamento, e roda na CI contra o Docker Compose. O smoke também
+confirma o aceite da publicação `InvoiceClosed` pelo Kafka no registro do
+Modulith e os efeitos persistidos pelos dois grupos consumidores. O contrato
+JSON, a chave e a leitura do tópico são verificados nos testes de integração
+com Kafka real.
 
 ### Autenticação e autorização
 
@@ -290,17 +308,20 @@ curl http://localhost:8080/actuator/health/readiness   # {"status":"UP"}
 bash scripts/smoke-journey.sh                   # jornada autenticada completa por HTTP
 ```
 
-O `docker compose up --wait` aguarda os healthchecks do PostgreSQL, do `jwks` e
-da aplicação. O `jwks` só publica o JWK público do material efêmero, no
-subdiretório público gerado; a chave privada fica fora dele, no diretório
-temporário, e é usada por `scripts/mint-token.sh` para assinar o token curto do
-smoke. A CI ainda espera a prontidão em laço antes do smoke.
+O `docker compose up --wait` aguarda os healthchecks do PostgreSQL, do `jwks`,
+do Kafka e da aplicação. O Kafka é um broker de nó único para desenvolvimento e
+CI, não uma afirmação de operação de cluster em produção. O `jwks` só publica o
+JWK público do material efêmero, no subdiretório público gerado; a chave privada
+fica fora dele, no diretório temporário, e é usada por
+`scripts/mint-token.sh` para assinar o token curto do smoke. A CI ainda espera
+a prontidão em laço antes do smoke.
 
 | Serviço | Porta no host | Observação |
 |---|---|---|
-| `app` | `8080` (`APP_PORT`) | publicada só em `127.0.0.1`; API exige JWT; aguarda PostgreSQL e `jwks` saudáveis |
+| `app` | `8080` (`APP_PORT`) | publicada só em `127.0.0.1`; API exige JWT; aguarda PostgreSQL, `jwks` e Kafka saudáveis |
 | `jwks` | `18080` (`JWKS_PORT`) | publicada só em `127.0.0.1`; JWKS público efêmero para local/CI |
 | `postgres` | `5432` (`POSTGRES_PORT`) | publicada só em `127.0.0.1` |
+| `kafka` | `9092` (`KAFKA_PORT`) | broker de nó único; publicado só em `127.0.0.1` |
 
 Os dados ficam no volume `postgres-data`. Para apagar tudo:
 `docker compose down --volumes`. O material em `auth_dir` pode ser apagado
@@ -315,7 +336,7 @@ set -a; source "$auth_dir/auth.env"; set +a
 export AUTH_JWK_SET_URI=http://localhost:18080/jwks.json
 
 cp .env.example .env                   # edite a senha
-docker compose up -d postgres jwks     # banco e JWKS público
+docker compose up -d postgres jwks kafka # banco, JWKS público e Kafka local
 
 export DB_USERNAME=revolving DB_PASSWORD=<senha do .env>
 mvn spring-boot:run -Dspring-boot.run.profiles=local

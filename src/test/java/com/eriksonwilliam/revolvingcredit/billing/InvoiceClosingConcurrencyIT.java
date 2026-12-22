@@ -75,7 +75,8 @@ class InvoiceClosingConcurrencyIT extends BillingIntegrationTest {
         assertThat(faturas(cliente)).isEqualTo(1);
         assertThat(valor(cliente, "outstanding_balance")).isEqualTo(new BigDecimal("350.50"));
         assertThat(valor(cliente, "reserved_amount")).isEqualTo(new BigDecimal("0.00"));
-        await().atMost(ESPERA).until(() -> invoiceClosedConsumer.received().size() == 1);
+        await().atMost(ESPERA).until(() -> count(
+                "select count(*) from payable_invoice where customer_id = '" + cliente + "'") == 1);
         assertThat(count("select count(*) from event_publication where " + DO_FECHAMENTO)).isEqualTo(1);
     }
 

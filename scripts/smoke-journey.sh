@@ -62,7 +62,9 @@ cliente=$(esperar 201 POST /customers \
 echo "cliente $cliente"
 
 esperar 200 POST "/customers/$cliente/credit-limit" '{"amount":1000.00,"currency":"BRL"}' >/dev/null
-esperar 201 POST /purchases "{\"customerId\":\"$cliente\",\"amount\":400.00,\"currency\":\"BRL\"}" >/dev/null
+chave_compra=$(uuid)
+esperar 201 POST /purchases "{\"customerId\":\"$cliente\",\"amount\":400.00,\"currency\":\"BRL\"}" \
+  "Idempotency-Key: $chave_compra" >/dev/null
 echo "limite aprovado e compra autorizada"
 
 sleep 1

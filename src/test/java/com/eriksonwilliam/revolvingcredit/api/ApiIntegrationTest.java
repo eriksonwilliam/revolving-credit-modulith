@@ -271,8 +271,12 @@ abstract class ApiIntegrationTest {
     }
 
     protected Resposta comprarComo(String sujeito, UUID cliente, String valor, String moeda) {
+        return comprarComChave(sujeito, UUID.randomUUID(), cliente, valor, moeda);
+    }
+
+    protected Resposta comprarComChave(String sujeito, UUID chave, UUID cliente, String valor, String moeda) {
         return postComo(sujeito, "/purchases", Map.of("customerId", cliente, "amount",
-                new java.math.BigDecimal(valor), "currency", moeda));
+                new java.math.BigDecimal(valor), "currency", moeda), Map.of("Idempotency-Key", chave.toString()));
     }
 
     /** Corte já passado, na precisão do banco, com a garantia de que o relógio andou depois dele. */

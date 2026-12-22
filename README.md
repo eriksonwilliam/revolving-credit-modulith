@@ -241,7 +241,7 @@ UI em `/docs`.
 |---|---|---|
 | 1. Cadastro | `POST /customers` | `201` com `customerId`; a linha de crédito nasce `PENDING` por `CustomerRegistered` |
 | 2. Aprovação do limite | `POST /customers/{customerId}/credit-limit` | `200`; a conta abre por `CreditLimitApproved` |
-| 3. Compra | `POST /purchases` | `201` autorizada, com reserva do limite; `422` recusada sem efeito |
+| 3. Compra | `POST /purchases` com `Idempotency-Key` | `201` nova; `200` replay com o mesmo `purchaseId`; `409` mesma chave e outros dados |
 | 4. Fechamento do ciclo | `POST /invoices` com `cycleEnd` | `200` com `invoiceId`; reservas viram saldo e `InvoiceClosed` registra a fatura a pagar |
 | 5. Fatura a pagar | `GET /payable-invoices/{invoiceId}` | `200` |
 | 6. Pagamento | `POST /payments` com `Idempotency-Key` | `201` aplicado; `200` com `replayed: true` na repetição; `409` com a mesma chave e outro corpo |

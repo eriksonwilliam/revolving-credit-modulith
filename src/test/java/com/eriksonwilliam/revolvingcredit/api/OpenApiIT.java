@@ -36,6 +36,17 @@ class OpenApiIT extends ApiIntegrationTest {
     }
 
     @Test
+    void compraDeclaraAChaveDeIdempotenciaObrigatoria() {
+        var parametros = get("/v3/api-docs").json().get("paths").get("/purchases").get("post").get("parameters");
+
+        assertThat(StreamSupport.stream(parametros.spliterator(), false)
+                .filter(parametro -> parametro.get("name").asString().equals("Idempotency-Key"))
+                .filter(parametro -> parametro.get("in").asString().equals("header"))
+                .filter(parametro -> parametro.get("required").asBoolean()))
+                .hasSize(1);
+    }
+
+    @Test
     void swaggerUiRespondeEmDocs() {
         var pagina = get("/docs");
 

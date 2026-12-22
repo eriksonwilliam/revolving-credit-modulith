@@ -1,5 +1,6 @@
 package com.eriksonwilliam.revolvingcredit.purchase.infrastructure.web;
 
+import com.eriksonwilliam.revolvingcredit.purchase.application.PurchaseKeyConflictException;
 import com.eriksonwilliam.revolvingcredit.purchase.application.PurchaseRefusedException;
 import com.eriksonwilliam.revolvingcredit.purchase.domain.InvalidPurchaseDataException;
 import com.eriksonwilliam.revolvingcredit.shared.InvalidMoneyException;
@@ -32,6 +33,13 @@ class PurchaseErrorHandler {
         };
         var problem = ProblemDetail.forStatusAndDetail(status, exception.getMessage());
         problem.setProperty("reason", exception.reason().name());
+        return problem;
+    }
+
+    @ExceptionHandler(PurchaseKeyConflictException.class)
+    ProblemDetail conflict(PurchaseKeyConflictException exception) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+        problem.setProperty("reason", "KEY_CONFLICT");
         return problem;
     }
 }

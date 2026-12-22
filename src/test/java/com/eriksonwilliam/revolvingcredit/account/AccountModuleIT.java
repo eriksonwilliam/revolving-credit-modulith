@@ -119,6 +119,26 @@ class AccountModuleIT {
     }
 
     @Test
+    void reservaDuplicadaComMesmoIdEValorDiferenteReverteAtualizacaoDaConta(Scenario scenario) {
+        var evento = aprovacao("1000");
+        scenario.publish(evento).andWaitForStateChange(() -> conta(evento.customerId()));
+        var reservationId = UUID.randomUUID();
+        var original = new LimitReservation(reservationId, evento.customerId(), Money.of(new BigDecimal("100"), "BRL"));
+        var duplicada = new LimitReservation(reservationId, evento.customerId(), Money.of(new BigDecimal("200"), "BRL"));
+        transaction.executeWithoutResult(status -> accountLimits.reserve(original));
+
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> accountLimits.reserve(duplicada)))
+                .isInstanceOf(DuplicateKeyException.class);
+
+        assertThat(conta(evento.customerId()).get("reserved_amount")).isEqualTo(new BigDecimal("100.00"));
+        assertThat(jdbc.sql("select count(*) from account_limit_reservation where id = :id")
+                .param("id", reservationId).query(Long.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("select amount from account_limit_reservation where id = :id")
+                .param("id", reservationId).query(BigDecimal.class).single())
+                .isEqualTo(new BigDecimal("100.00"));
+    }
+
+    @Test
     void reservaForaDeTransacaoEhRejeitada() {
         var reserva = new LimitReservation(UUID.randomUUID(), UUID.randomUUID(), Money.of(BigDecimal.ONE, "BRL"));
 
